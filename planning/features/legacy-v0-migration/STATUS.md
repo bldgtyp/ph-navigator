@@ -12,30 +12,29 @@ ISSUE: https://github.com/bldgtyp/ph-navigator/issues/128
 
 ## State
 
-**Phase 2 built and reviewed; twelve of the pilot report's eighteen
-decisions are answered and applied (2026-12-02).** The transform runs
-offline from a snapshot and writes a bundle: one project document that
-passes the repository's own validation, project metadata, status items,
-model files, an asset manifest, an id map and the mapping report. Ed's
-answers live in the pilot's override file; the rebuilt bundle has every
-material, frame and glazing matched to the catalog, so nothing blocks a
-load. The old-versus-new comparison for the projects that already exist in
-PH-Navigator (D-4) is written. No writes anywhere.
+**Phase 3 started: spike done, spec drafted (2026-12-02).** Phases 1 and 2
+are committed on the migration branch (not merged, no pull request yet).
+The pilot bundle was loaded into a new local dev project with the existing
+agent tools plus the browser-session routes for the four things the agent
+surface cannot do. The saved document equals the bundle apart from two
+server-stamped fields on each picked frame and glazing. The spec for the
+new agent tools and the loader is in
+[`phases/phase-03-load-path.md`](phases/phase-03-load-path.md). No
+load-path code is written.
 
-The extractor, the transform, their tests and this packet are committed on
-a feature branch (not merged, no pull request yet). The simplify review
-and the docs pass have run. The backend CI job passed locally before the
-commit, with the new tests under the repository's own test setup. The
-frontend job, which this work does not touch, had one failing test on the
-workstation's newer Node version; the pull request's CI run is the check
-of record.
+Twelve of the pilot report's eighteen decisions are applied through the
+pilot's override file; six are open with Ed and none blocks Phase 3.
+
+The backend CI job passed locally before the commit, with the new tests
+under the repository's own test setup. The frontend job, which this work
+does not touch, had one failing test on the workstation's newer Node
+version; the pull request's CI run is the check of record.
 
 ## Next step
 
-Ed answers the six open pilot decisions (assembly exterior conditions,
-project name, client, one ventilator field, one table fit, drawings with no
-attachment slot) and decides D-4 per project. None of the six blocks Phase
-3. Phase 3 starts on his go.
+Ed reviews the Phase 3 spec (decisions P3-1 to P3-4) and the locally
+loaded pilot in the browser. On his go: PR A (new agent tools) from
+`main`, then PR B (loader) on the migration branch.
 
 ## Phase 1 gaps — closed 2026-12-02
 
@@ -125,9 +124,9 @@ attachment slot) and decides D-4 per project. None of the six blocks Phase
 - The transform on any project other than the pilot.
 - Most of the production side of the D-4 comparison: read by a subagent
   through the read-only tools; two claims spot-checked.
-- That custom single-select fields fail on equipment tables in the target.
-  One offline reproduction by a research pass; the transform stores those
-  columns as text meanwhile.
+- The loader path with agent tools only: the spike used browser-session
+  routes for four steps.
+- A model file near the size cap: the pilot's largest is far below it.
 
 ## Known follow-ups in the tools (before Phase 5)
 
@@ -177,3 +176,5 @@ output. Each needs a reproducing test before it is fixed.
 | 2026-12-02 | Pilot computed values after aliases | The target's calculators on the rebuilt bundle against V0's captured values | 19 of 21 assemblies (the two steel-stud walls outside) and 36 of 36 window types within 0.5% |
 | 2026-12-02 | D-4 comparison, production side | Two claims re-read from production through the read-only tools | Both hold |
 | 2026-12-02 | Backend CI gate | `make ci-backend` locally: format, lint, boundary check, type check, migrations, full test suite | Pass; 2,044 tests |
+| 2026-12-02 | Pilot loads into local dev | Spike: existing agent tools plus browser-session routes for project create, upload, status items and weather source. Reviewer read the saved document from the local database and compared it with the bundle | Valid; every count equal; assemblies and rooms equal value for value; window types equal by resolved names; no placeholder ids left; 110 asset ids |
+| 2026-12-02 | Custom single-select on equipment tables fails in the target | Reproduced in the spike project on one equipment table, through two write routes | Confirmed; rooms unaffected |
