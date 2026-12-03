@@ -134,6 +134,13 @@ default to a 365-day expiry. Admin/staff credentials inherit tenant-wide
 Use the account menu's **My agent tokens** page to list or revoke machine
 credentials.
 
+The default credential cannot create projects. `create_project` needs the
+opt-in `project:create` scope, which only a user-scoped credential can hold
+and which must be requested by name (for example `backend/scripts/phn_login.py
+--scope project:read --scope project:write --scope asset:read --scope
+asset:write --scope project:create`, written to a separate credentials file).
+Request it only for a task that creates projects, such as a migration load.
+
 Never ask the user to copy a token, inspect the credential's token field, put a
 token in command arguments, or store one in a project folder or committed
 configuration.
@@ -185,8 +192,10 @@ draft edit.
   the change.
 - For a verification-only edit, inspect `diff_versions(to="draft")`, call
   `discard_draft`, and confirm the draft is gone.
-- Never run `delete_project`, `restore_project`, or `hard_delete_project`
-  without an explicit request for that exact operation. Treat hard delete as
+- Never run `create_project`, `delete_project`, `restore_project`, or
+  `hard_delete_project` without an explicit request for that exact operation.
+  Status-item, upload, and weather-source tools write directly (no draft), so
+  the same rule applies to them in production. Treat hard delete as
   off-limits during autonomous work.
 
 MCP is a data/tool surface, not a rendered-UI test. Use the repo's supported

@@ -29,6 +29,8 @@ from features.apertures_mcp.tools import (
     tool_report_aperture_catalog_drift,
 )
 from features.mcp.models import (
+    McpAssetUploadCompletionsEnvelope,
+    McpAssetUploadIntentsEnvelope,
     McpDocumentEnvelope,
     McpProjectEnvelope,
     McpProjectListEnvelope,
@@ -40,10 +42,15 @@ from features.mcp.service import PhNavigatorTokenVerifier
 from features.mcp.tools import (
     tool_add_custom_field,
     tool_apply_envelope_command,
+    tool_attach_weather_source,
     tool_bulk_attach,
     tool_bulk_detach,
     tool_change_custom_field_type,
+    tool_complete_asset_uploads,
+    tool_create_asset_upload_intents,
     tool_create_hbjson_file,
+    tool_create_project,
+    tool_create_status_items,
     tool_delete_custom_field,
     tool_delete_hbjson_file,
     tool_delete_project,
@@ -96,6 +103,7 @@ from features.mcp.tools import (
     tool_set_custom_field_formula,
     tool_start_bulk_download,
     tool_update_project,
+    tool_update_status_item,
 )
 from features.project_document.models import (
     DiscardDraftResponse,
@@ -104,7 +112,8 @@ from features.project_document.models import (
     SaveDraftResponse,
 )
 from features.project_document.tables.contracts import TableReplacePreviewResponse
-from features.projects.models import ProjectDetail, VersionKind
+from features.project_status.models import StatusItemPublic
+from features.projects.models import CertificationProgram, ProjectDetail, VersionKind
 
 __all__ = ["build_mcp_server", "mcp"]
 
@@ -119,7 +128,8 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
             "user); project reads and the HTTP transport require project:read (shared "
             "climate reference reads over stdio accept any valid token), project "
             "writes require project:write, and asset/HBJSON writes require "
-            "asset:write. Document writes land in the issuing editor's draft, never "
+            "asset:write; create_project requires a user-scoped token with the opt-in "
+            "project:create scope. Document writes land in the issuing editor's draft, never "
             "directly in the saved version: read current data first, write with the "
             "latest version/draft etag, then call save_draft to persist or "
             "discard_draft to drop unsaved work. Use semantic command tools for "
@@ -175,6 +185,29 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
     def list_project_climate_sources(project_id: str, ctx: Context) -> dict[str, object]:
         """List the climate sources attached to one token-visible project."""
         return tool_list_project_climate_sources(project_id, ctx, allow_env_token=allow_env_token)
+
+    @mcp.tool()
+    def attach_weather_source(
+        project_id: str,
+        epw_asset_id: str,
+        ctx: Context,
+        stat_asset_id: str | None = None,
+        ddy_asset_id: str | None = None,
+    ) -> dict[str, object]:
+        """Set the project's weather source from uploaded epw (+ optional stat, ddy) assets.
+
+        Requires project:write and asset:write. Assets must be uploaded with the
+        matching ``asset_kind`` and completed first. Replaces any existing weather
+        source and sets the project location's EPW, like the browser upload.
+        """
+        return tool_attach_weather_source(
+            project_id,
+            epw_asset_id,
+            ctx,
+            allow_env_token=allow_env_token,
+            stat_asset_id=stat_asset_id,
+            ddy_asset_id=ddy_asset_id,
+        )
 
     # App-wide climate reference datasets (Phius/PHI). These require a
     # valid token but gate on no single project — the datasets are shared.
@@ -278,6 +311,33 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         )
 
     @mcp.tool()
+    def create_project(
+        name: str,
+        bt_number: str,
+        cert_programs: list[CertificationProgram],
+        ctx: Context,
+        client: str | None = None,
+        phius_number: str | None = None,
+        phius_dropbox_url: str | None = None,
+    ) -> McpProjectEnvelope:
+        """Create a project owned by the token's issuer, with its initial working version.
+
+        Requires a user-scoped token holding project:create; project-scoped tokens
+        are refused. A BT number already in use returns ``bt_number_taken``; nothing
+        is overwritten. Returns the same envelope as ``get_project``.
+        """
+        return tool_create_project(
+            name,
+            bt_number,
+            cert_programs,
+            ctx,
+            allow_env_token=allow_env_token,
+            client=client,
+            phius_number=phius_number,
+            phius_dropbox_url=phius_dropbox_url,
+        )
+
+    @mcp.tool()
     def delete_project(project_id: str, ctx: Context) -> dict[str, object]:
         """Soft-delete an owned project within the token's reach (requires project:write)."""
         return tool_delete_project(project_id, ctx, allow_env_token=allow_env_token)
@@ -315,6 +375,36 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
     def list_status_items(project_id: str, ctx: Context) -> McpStatusItemListEnvelope:
         """Return the relational status tracker for a token-visible project."""
         return tool_list_status_items(project_id, ctx, allow_env_token=allow_env_token)
+
+    @mcp.tool()
+    def create_status_items(
+        project_id: str,
+        items: list[dict[str, object]],
+        ctx: Context,
+    ) -> McpStatusItemListEnvelope:
+        """Create up to 50 status items in order (requires project:write); writes directly, no draft.
+
+        Each item is ``{title, state?, completion_date?, description?, order_index?}``
+        with ``state`` one of ``todo``, ``done``, ``na``. A ``done`` item that omits
+        ``completion_date`` gets today's date; send ``"completion_date": null`` to
+        keep it undated. The batch is validated before the first write.
+        """
+        return tool_create_status_items(project_id, items, ctx, allow_env_token=allow_env_token)
+
+    @mcp.tool()
+    def update_status_item(
+        project_id: str,
+        item_id: str,
+        changes: dict[str, object],
+        ctx: Context,
+    ) -> StatusItemPublic:
+        """Patch one status item (requires project:write); writes directly, no draft.
+
+        ``changes`` takes any of ``title``, ``state``, ``completion_date``,
+        ``description``, ``order_index``. Only keys present are written, so
+        ``{"completion_date": null}`` clears the date.
+        """
+        return tool_update_status_item(project_id, item_id, changes, ctx, allow_env_token=allow_env_token)
 
     @mcp.tool()
     def get_document(project_id: str, version_id: str, ctx: Context) -> McpDocumentEnvelope:
@@ -659,6 +749,34 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
     ) -> dict[str, object]:
         """Detach multiple uploaded assets from locked PHN attachment fields."""
         return tool_bulk_detach(project_id, version_id, asset_refs, ctx, allow_env_token=allow_env_token)
+
+    @mcp.tool()
+    def create_asset_upload_intents(
+        project_id: str,
+        items: list[dict[str, object]],
+        ctx: Context,
+    ) -> McpAssetUploadIntentsEnvelope:
+        """Reserve asset rows and 10-minute signed PUT URLs for up to 50 files (requires asset:write).
+
+        Each item is ``{asset_kind, original_filename, content_type, size_bytes,
+        content_hash_sha256, display_name?}``. PUT the bytes to ``upload_url``
+        yourself (no tool carries bytes), then call ``complete_asset_uploads``.
+        A same-hash file already in the project returns ``duplicate_of`` and the
+        existing ``asset`` with no URL; check ``asset.upload_status``
+        (``uploaded``, ``pending`` or ``failed``). Per-item results, never all-or-nothing.
+        """
+        return tool_create_asset_upload_intents(project_id, items, ctx, allow_env_token=allow_env_token)
+
+    @mcp.tool()
+    def complete_asset_uploads(
+        project_id: str, asset_ids: list[str], ctx: Context
+    ) -> McpAssetUploadCompletionsEnvelope:
+        """Verify uploaded bytes and mark up to 50 assets uploaded (requires asset:write).
+
+        Each asset is checked independently (size, file signature); results are
+        per item and one failure does not fail the others.
+        """
+        return tool_complete_asset_uploads(project_id, asset_ids, ctx, allow_env_token=allow_env_token)
 
     @mcp.tool()
     async def apply_envelope_command(

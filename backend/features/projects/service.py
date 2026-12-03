@@ -116,7 +116,7 @@ def check_bt_number_available(value: str) -> BtNumberAvailabilityResponse:
     )
 
 
-def create_project(payload: CreateProjectRequest, user: UserPublic, request_meta: Request) -> ProjectDetail:
+def create_project(payload: CreateProjectRequest, user: UserPublic, request_meta: Request | None) -> ProjectDetail:
     """Create a project with its v0 working version atomically.
 
     Single transaction so the ``projects`` row, the seeded
@@ -154,8 +154,8 @@ def create_project(payload: CreateProjectRequest, user: UserPublic, request_meta
                 user_id=user.id,
                 email=user.email,
                 session_id=None,
-                ip_address=client_ip(request_meta),
-                user_agent=user_agent(request_meta),
+                ip_address=_client_ip(request_meta),
+                user_agent=_user_agent(request_meta),
                 details={"project_id": str(project["id"]), "bt_number": project["bt_number"]},
             )
     except UniqueViolation as exc:

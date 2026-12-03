@@ -31,11 +31,22 @@ def list_project_status_items(access: ProjectAccess) -> StatusItemListResponse:
     return StatusItemListResponse(items=[status_item_public(row) for row in rows])
 
 
-def create_status_item(payload: StatusItemCreateRequest, access: ProjectAccess) -> StatusItemPublic:
-    """Create a direct-write lifecycle item outside the versioned project document."""
+def create_status_item(
+    payload: StatusItemCreateRequest,
+    access: ProjectAccess,
+    *,
+    stamp_done_date: bool = True,
+) -> StatusItemPublic:
+    """Create a direct-write lifecycle item outside the versioned project document.
+
+    A ``done`` item without a completion date gets today's date unless
+    ``stamp_done_date`` is false. REST keeps the default (the browser sends an
+    explicit null); the MCP tool passes false only when the caller sent an
+    explicit null, so imported history can record "done, date unknown".
+    """
     user = require_editor_user(access)
     completion_date = payload.completion_date
-    if payload.state == "done" and completion_date is None:
+    if payload.state == "done" and completion_date is None and stamp_done_date:
         completion_date = date.today()
     payload = payload.model_copy(update={"completion_date": completion_date})
 
