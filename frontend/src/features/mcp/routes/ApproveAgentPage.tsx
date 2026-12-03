@@ -4,7 +4,7 @@ import { errorMessage } from "../../../shared/lib/errors";
 import { TopbarAccountMenu, WorkspaceTopbar } from "../../../shared/ui/WorkspaceTopbar";
 import { useSignOutMutation } from "../../auth/hooks";
 import type { AuthSession } from "../../auth/types";
-import { CATALOG_READ_SCOPE_LABEL } from "../constants";
+import { MCP_SCOPE_LABELS } from "../constants";
 import { useDecideDeviceAuthorizationMutation, useDeviceAuthorizationQuery } from "../hooks";
 import "../approve-agent.css";
 
@@ -21,6 +21,7 @@ export function ApproveAgentPage({ session }: { session: AuthSession }) {
   const isPending = authorization?.status === "pending";
   const hasTenantWideReach = session.capabilities.includes(PROJECT_ACCESS_ALL);
   const hasProjectRead = authorization?.scopes.includes("project:read");
+  const canCreateProjects = authorization?.scopes.includes("project:create");
 
   const handleSignOut = () => {
     const next = encodeURIComponent(`/approve-agent?code=${userCode}`);
@@ -81,7 +82,7 @@ export function ApproveAgentPage({ session }: { session: AuthSession }) {
                     <dd className="agent-approval-scopes">
                       {authorization.scopes.map((scope) => (
                         <span className="chip chip--sm chip--outline" key={scope}>
-                          {scope === "catalog:read" ? CATALOG_READ_SCOPE_LABEL : scope}
+                          {MCP_SCOPE_LABELS[scope] ?? scope}
                         </span>
                       ))}
                     </dd>
@@ -95,6 +96,9 @@ export function ApproveAgentPage({ session }: { session: AuthSession }) {
                   {hasProjectRead
                     ? "Approval creates a revocable credential valid for one year across every project your account can access."
                     : "Approval creates a revocable credential valid for one year to read the shared material, frame, and glazing libraries."}{" "}
+                  {canCreateProjects
+                    ? "It can also create new projects, owned by your account, without asking again. "
+                    : null}
                   The secret is delivered only to the requesting agent.
                 </p>
                 {hasTenantWideReach && hasProjectRead ? (

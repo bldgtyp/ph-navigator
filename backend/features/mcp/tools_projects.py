@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from fastapi import HTTPException
 from mcp.server.fastmcp import Context
 from pydantic import BaseModel, ConfigDict, Field
@@ -11,6 +13,7 @@ from features.mcp.helpers import (
     parse_uuid,
     project_access_or_error,
     raise_http_exception_as_mcp_error,
+    raise_mcp_error,
     require_token_scope_or_error,
     validate_model_or_error,
 )
@@ -22,7 +25,8 @@ from features.mcp.models import (
 )
 from features.mcp.tools_shared import get_project_detail_or_error, token_user_or_error
 from features.project_status.models import StatusItemCreateRequest, StatusItemPublic, StatusItemUpdateRequest
-from features.project_status.service import create_status_item, list_project_status_items, update_status_item
+from features.project_status.service import create_status_items, list_project_status_items, update_status_item
+from features.projects.access import user_may_reach_project
 from features.projects.models import (
     CertificationProgram,
     CreateProjectRequest,
@@ -49,6 +53,7 @@ __all__ = [
 ]
 
 MAX_STATUS_ITEMS_PER_CALL = 50
+_REQUIRED_STATUS_FIELDS = ("title", "state", "order_index")
 
 
 class _StatusItemBatch(BaseModel):
@@ -93,10 +98,10 @@ def tool_get_project(project_id: str, ctx: Context, *, allow_env_token: bool) ->
 def tool_create_project(
     name: str,
     bt_number: str,
-    cert_programs: list[CertificationProgram],
     ctx: Context,
     *,
     allow_env_token: bool,
+    cert_programs: list[CertificationProgram] | None = None,
     client: str | None = None,
     phius_number: str | None = None,
     phius_dropbox_url: str | None = None,
@@ -114,7 +119,7 @@ def tool_create_project(
             "name": name,
             "bt_number": bt_number,
             "client": client,
-            "cert_programs": cert_programs,
+            "cert_programs": cert_programs or [],
             "phius_number": phius_number,
             "phius_dropbox_url": phius_dropbox_url,
         },
@@ -125,6 +130,8 @@ def tool_create_project(
     try:
         detail = create_project(payload, user, request_meta=None)
     except HTTPException as exc:
+        if (holder := _bt_number_holder(exc)) is not None and not user_may_reach_project(user, holder):
+            raise_mcp_error("bt_number_taken", "BT number is already assigned to another project.", "fatal", ctx)
         raise_http_exception_as_mcp_error(
             exc,
             ctx,
@@ -133,6 +140,15 @@ def tool_create_project(
             default_recoverability="fatal",
         )
     return _project_envelope(detail)
+
+
+def _bt_number_holder(exc: HTTPException) -> UUID | None:
+    """The project id a ``bt_number_taken`` conflict names, if it names one."""
+    detail = exc.detail if isinstance(exc.detail, dict) else {}
+    details = detail.get("details")
+    if detail.get("error_code") != "bt_number_taken" or not isinstance(details, dict):
+        return None
+    return UUID(str(details["project_id"])) if "project_id" in details else None
 
 
 def tool_list_versions(project_id: str, ctx: Context, *, allow_env_token: bool) -> McpVersionListEnvelope:
@@ -234,31 +250,25 @@ def tool_create_status_items(
     *,
     allow_env_token: bool,
 ) -> McpStatusItemListEnvelope:
-    """Create status items in order through the REST create service.
+    """Create status items in order, all-or-nothing, through the status service.
 
-    The whole batch is validated before the first write. As in REST, a ``done``
-    item that omits ``completion_date`` gets today's date; an item that sends
-    ``completion_date: null`` explicitly stays undated.
+    As in REST, a ``done`` item that omits ``completion_date`` gets today's
+    date; an item that sends ``completion_date: null`` explicitly stays undated.
     """
     parsed_project_id = parse_uuid(project_id, "project_id", ctx)
     token = current_token(ctx, allow_env_token)
     access = project_access_or_error(token, parsed_project_id, "project:write", ctx)
     batch = validate_model_or_error(_StatusItemBatch, {"items": items}, "Status items failed validation.", ctx)
-    created: list[StatusItemPublic] = []
-    for item in batch.items:
-        try:
-            created.append(
-                create_status_item(item, access, stamp_done_date="completion_date" not in item.model_fields_set)
-            )
-        except HTTPException as exc:
-            raise_http_exception_as_mcp_error(
-                exc,
-                ctx,
-                default_code="status_item_create_failed",
-                default_message="Status item create failed.",
-                default_recoverability="fatal",
-            )
-    return McpStatusItemListEnvelope(items=created)
+    try:
+        return McpStatusItemListEnvelope(items=create_status_items(batch.items, access))
+    except HTTPException as exc:
+        raise_http_exception_as_mcp_error(
+            exc,
+            ctx,
+            default_code="status_item_create_failed",
+            default_message="Status item create failed.",
+            default_recoverability="fatal",
+        )
 
 
 def tool_update_status_item(
@@ -279,6 +289,17 @@ def tool_update_status_item(
     token = current_token(ctx, allow_env_token)
     access = project_access_or_error(token, parsed_project_id, "project:write", ctx)
     payload = validate_model_or_error(StatusItemUpdateRequest, changes, "Status item changes failed validation.", ctx)
+    # These columns are NOT NULL; REST lets an explicit null reach the database.
+    if nulled := [
+        key for key in _REQUIRED_STATUS_FIELDS if key in payload.model_fields_set and getattr(payload, key) is None
+    ]:
+        raise_mcp_error(
+            "validation_error",
+            "Status item changes failed validation.",
+            "fatal",
+            ctx,
+            {"errors": [f"{key}: may be omitted but not null" for key in nulled]},
+        )
     try:
         return update_status_item(parsed_item_id, payload, access)
     except HTTPException as exc:

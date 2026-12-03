@@ -307,16 +307,19 @@ routes. Each wraps the service its REST route calls, with the same validation,
 access checks and audit; none writes the project document, so there is no
 draft or etag.
 
-- `create_project(name, bt_number, cert_programs, client?, phius_number?,
-  phius_dropbox_url?)` wraps `POST /api/v1/projects`: same fields, same seeded
-  initial working version, same `project_create` audit row, owned by the
-  token's issuer. Returns the `get_project` envelope (`project`,
-  `active_version`, `versions`). A BT number already in use returns
-  `bt_number_taken` / `fatal` with the holder's id; nothing is overwritten.
+- `create_project(name, bt_number, cert_programs?, client?, phius_number?,
+  phius_dropbox_url?)` wraps `POST /api/v1/projects`: same fields and defaults
+  (`cert_programs` defaults to `[]`), same seeded initial working version, same
+  `project_create` audit row, owned by the token's issuer. Returns the
+  `get_project` envelope (`project`, `active_version`, `versions`). A BT number
+  already in use returns `bt_number_taken` / `fatal`; nothing is overwritten.
+  `details` names the holding project only when the issuer can reach it, and
+  is empty otherwise.
 - `create_asset_upload_intents(project_id, items[])` takes the REST bulk
   upload-intent items (`asset_kind`, `original_filename`, `content_type`,
   `size_bytes`, `content_hash_sha256`, `display_name?`; at most 50) and returns
-  per-item `{index, ok, asset, upload_url, expires_at, duplicate_of, error}`.
+  per-item `{index, ok, asset, upload_url, expires_at, duplicate_of, error}`;
+  as in REST bulk intent, one item's failure of any kind does not abort the rest.
   The client PUTs the bytes to `upload_url` itself; no tool carries bytes. A
   file whose hash already exists in the project returns `duplicate_of` and the
   existing `asset` with no URL: `asset.upload_status` tells a finished
@@ -326,15 +329,17 @@ draft or etag.
   completion check per asset and returns per-item `{index, asset_id, ok,
   asset, error}` plus `partial_failure`; one failure never fails the others.
   Thumbnails, which REST renders after the response, are rendered inline after
-  the batch, best-effort.
-- `create_status_items(project_id, items[])` (at most 50, validated as a whole
-  before the first write) and `update_status_item(project_id, item_id,
+  the batch, best-effort. This tool, `create_asset_upload_intents` and
+  `attach_weather_source` run in a worker thread, off the server event loop.
+- `create_status_items(project_id, items[])` (at most 50; one transaction,
+  all-or-nothing) and `update_status_item(project_id, item_id,
   changes)` use the REST create and patch fields (`title`, `state`,
   `completion_date`, `description`, `order_index`). Presence matters: a `done`
   item that omits `completion_date` gets today's date as in REST, while an
   explicit `"completion_date": null` keeps it undated. `changes` is a PATCH:
-  only keys present are written, so `{"completion_date": null}` clears a date.
-  An item id from another project returns `status_item_not_found` / `refresh`.
+  only keys present are written, so `{"completion_date": null}` clears a date;
+  `title`, `state` and `order_index` may be omitted but not null
+  (`validation_error`). An item id from another project returns `status_item_not_found` / `refresh`.
 - `attach_weather_source(project_id, epw_asset_id, stat_asset_id?,
   ddy_asset_id?)` wraps `POST .../climate/sources/weather/from-upload`: it
   validates the uploaded `epw`/`stat`/`ddy` assets, replaces the project's

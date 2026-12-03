@@ -218,6 +218,13 @@ def tool_create_asset_upload_intents(
             error = _item_error(exc, "asset_upload_intent_failed", "Upload intent failed.")
             results.append(McpAssetUploadIntentResult(index=index, ok=False, error=error))
             continue
+        except Exception as exc:
+            # Like REST bulk intent: one item's failure must not abort the batch
+            # (earlier items already hold pending rows). The text stays in the log.
+            log.warning("mcp.asset_upload_intent_failed", project_id=str(parsed_project_id), error=str(exc))
+            error = McpItemError(code="asset_upload_intent_failed", message="Upload intent failed.")
+            results.append(McpAssetUploadIntentResult(index=index, ok=False, error=error))
+            continue
         results.append(
             McpAssetUploadIntentResult(
                 index=index,

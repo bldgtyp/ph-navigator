@@ -187,7 +187,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         return tool_list_project_climate_sources(project_id, ctx, allow_env_token=allow_env_token)
 
     @mcp.tool()
-    def attach_weather_source(
+    async def attach_weather_source(
         project_id: str,
         epw_asset_id: str,
         ctx: Context,
@@ -200,7 +200,9 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         matching ``asset_kind`` and completed first. Replaces any existing weather
         source and sets the project location's EPW, like the browser upload.
         """
-        return tool_attach_weather_source(
+        # Object-store reads: keep them off the event loop (FastMCP runs sync tools on it).
+        return await asyncio.to_thread(
+            tool_attach_weather_source,
             project_id,
             epw_asset_id,
             ctx,
@@ -314,8 +316,8 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
     def create_project(
         name: str,
         bt_number: str,
-        cert_programs: list[CertificationProgram],
         ctx: Context,
+        cert_programs: list[CertificationProgram] | None = None,
         client: str | None = None,
         phius_number: str | None = None,
         phius_dropbox_url: str | None = None,
@@ -329,9 +331,9 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         return tool_create_project(
             name,
             bt_number,
-            cert_programs,
             ctx,
             allow_env_token=allow_env_token,
+            cert_programs=cert_programs,
             client=client,
             phius_number=phius_number,
             phius_dropbox_url=phius_dropbox_url,
@@ -387,7 +389,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         Each item is ``{title, state?, completion_date?, description?, order_index?}``
         with ``state`` one of ``todo``, ``done``, ``na``. A ``done`` item that omits
         ``completion_date`` gets today's date; send ``"completion_date": null`` to
-        keep it undated. The batch is validated before the first write.
+        keep it undated. The batch is all-or-nothing (one transaction).
         """
         return tool_create_status_items(project_id, items, ctx, allow_env_token=allow_env_token)
 
@@ -751,7 +753,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         return tool_bulk_detach(project_id, version_id, asset_refs, ctx, allow_env_token=allow_env_token)
 
     @mcp.tool()
-    def create_asset_upload_intents(
+    async def create_asset_upload_intents(
         project_id: str,
         items: list[dict[str, object]],
         ctx: Context,
@@ -765,10 +767,13 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         existing ``asset`` with no URL; check ``asset.upload_status``
         (``uploaded``, ``pending`` or ``failed``). Per-item results, never all-or-nothing.
         """
-        return tool_create_asset_upload_intents(project_id, items, ctx, allow_env_token=allow_env_token)
+        # URL signing and per-item DB work: off the event loop, like the completion tool.
+        return await asyncio.to_thread(
+            tool_create_asset_upload_intents, project_id, items, ctx, allow_env_token=allow_env_token
+        )
 
     @mcp.tool()
-    def complete_asset_uploads(
+    async def complete_asset_uploads(
         project_id: str, asset_ids: list[str], ctx: Context
     ) -> McpAssetUploadCompletionsEnvelope:
         """Verify uploaded bytes and mark up to 50 assets uploaded (requires asset:write).
@@ -776,7 +781,10 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         Each asset is checked independently (size, file signature); results are
         per item and one failure does not fail the others.
         """
-        return tool_complete_asset_uploads(project_id, asset_ids, ctx, allow_env_token=allow_env_token)
+        # Object-store reads and thumbnail renders: off the event loop.
+        return await asyncio.to_thread(
+            tool_complete_asset_uploads, project_id, asset_ids, ctx, allow_env_token=allow_env_token
+        )
 
     @mcp.tool()
     async def apply_envelope_command(

@@ -33,6 +33,7 @@ from features.mcp.tools import (
     tool_get_project,
     tool_update_status_item,
 )
+from features.project_status import repository as status_repository
 from tests.test_assets_service import FakeR2Client, NoopThumbnailer
 from tests.test_mcp import ORIGIN, clean_mcp_tables, create_project, mcp_error, signed_in_client
 from tests.test_project_location import epw_bytes
@@ -108,9 +109,18 @@ def test_create_project_owned_by_issuer_returns_get_project_envelope(
     _use_user_token(client, monkeypatch, ["project:read", "project:create"])
 
     created = tool_create_project(
-        "Loaded House", "9001", ["phius"], CTX, allow_env_token=True, client="A client", phius_number="P-1"
+        "Loaded House",
+        "9001",
+        CTX,
+        allow_env_token=True,
+        cert_programs=["phius"],
+        client="A client",
+        phius_number="P-1",
     )
+    # cert_programs defaults to an empty list, as in REST.
+    bare = tool_create_project("Bare House", "9004", CTX, allow_env_token=True)
 
+    assert bare.project.cert_programs == []
     assert created.project.bt_number == "9001"
     assert created.project.phius_number == "P-1"
     assert created.active_version is not None
@@ -122,13 +132,18 @@ def test_create_project_owned_by_issuer_returns_get_project_envelope(
 
 def test_create_project_requires_project_create_scope(clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch) -> None:
     client = signed_in_client()
-    # A token issued with the default full scopes does not gain project:create.
-    _use_user_token(client, monkeypatch, FULL_USER_SCOPES + ["catalog:read"])
+    # Neither the full default grant nor a token issued with no scope list gains it.
+    for scopes in (FULL_USER_SCOPES + ["catalog:read"], None):
+        body: dict[str, object] = {"label": "Loader"} if scopes is None else {"label": "Loader", "scopes": scopes}
+        issued = client.post("/api/v1/agent-tokens", headers={"Origin": ORIGIN}, json=body)
+        assert issued.status_code == 201, issued.text
+        assert "project:create" not in issued.json()["token_record"]["scopes"]
+        monkeypatch.setenv("PHN_MCP_TOKEN", issued.json()["token"])
 
-    with pytest.raises(ToolError) as excinfo:
-        tool_create_project("Nope", "9002", [], CTX, allow_env_token=True)
+        with pytest.raises(ToolError) as excinfo:
+            tool_create_project("Nope", "9002", CTX, allow_env_token=True)
 
-    assert _error(excinfo)["code"] == "mcp_scope_insufficient"
+        assert _error(excinfo)["code"] == "mcp_scope_insufficient"
     assert client.get("/api/v1/projects/check-bt-number", params={"value": "9002"}).json()["available"] is True
 
 
@@ -138,7 +153,7 @@ def test_create_project_refuses_project_scoped_token(clean_mcp_tables: None, mon
     _use_project_token(client, monkeypatch, project["id"], ["project:read", "project:write"])
 
     with pytest.raises(ToolError) as excinfo:
-        tool_create_project("Nope", "9003", [], CTX, allow_env_token=True)
+        tool_create_project("Nope", "9003", CTX, allow_env_token=True)
 
     assert _error(excinfo)["code"] == "mcp_project_scope_mismatch"
     assert _error(excinfo)["recoverability"] == "forbidden"
@@ -149,15 +164,24 @@ def test_create_project_with_taken_number_is_a_conflict(
 ) -> None:
     client = signed_in_client()
     existing = create_project(client, "2426")
+    other_user = signed_in_client("john@example.com", "John Mitchell")
+    unreachable = create_project(other_user, "2427")
     _use_user_token(client, monkeypatch, ["project:read", "project:create"])
 
-    with pytest.raises(ToolError) as excinfo:
-        tool_create_project("Other name", "2426", [], CTX, allow_env_token=True)
+    with pytest.raises(ToolError) as own:
+        tool_create_project("Other name", "2426", CTX, allow_env_token=True)
+    with pytest.raises(ToolError) as foreign:
+        tool_create_project("Other name", "2427", CTX, allow_env_token=True)
 
-    error = _error(excinfo)
+    error = _error(own)
     assert error["code"] == "bt_number_taken"
     assert error["recoverability"] == "fatal"
+    assert cast(dict[str, object], error["details"])["project_id"] == existing["id"]
     assert client.get(f"/api/v1/projects/{existing['id']}").json()["name"] == existing["name"]
+    # A holder outside the issuer's reach is not named.
+    assert _error(foreign)["code"] == "bt_number_taken"
+    assert _error(foreign)["details"] == {}
+    assert str(unreachable["id"]) not in str(foreign.value)
 
 
 def test_project_create_scope_cannot_be_put_on_a_project_token(clean_mcp_tables: None) -> None:
@@ -184,12 +208,9 @@ def test_project_create_scope_cannot_be_put_on_a_project_token(clean_mcp_tables:
         )
 
 
-def test_device_authorization_can_grant_project_create(clean_mcp_tables: None) -> None:
-    approver = signed_in_client()
-    started = TestClient(approver.app).post(
-        "/api/v1/agent-tokens/device",
-        json={"label": "Loader", "scopes": ["project:read", "project:create"]},
-    )
+def _device_grant(approver: TestClient, request: dict[str, object]) -> dict[str, Any]:
+    """Start, approve and redeem one device authorization; return the token record."""
+    started = TestClient(approver.app).post("/api/v1/agent-tokens/device", json=request)
     assert started.status_code == 201, started.text
     body = started.json()
     decided = approver.post(
@@ -198,14 +219,24 @@ def test_device_authorization_can_grant_project_create(clean_mcp_tables: None) -
         json={"decision": "approve"},
     )
     assert decided.status_code == 200, decided.text
-
     polled = TestClient(approver.app).post(
         "/api/v1/agent-tokens/device/poll", json={"device_code": body["device_code"]}
     )
-
     assert polled.json()["status"] == "approved"
-    assert polled.json()["token_record"]["scopes"] == ["project:read", "project:create"]
-    assert polled.json()["token_record"]["project_id"] is None
+    return cast(dict[str, Any], polled.json()["token_record"])
+
+
+def test_device_authorization_grants_project_create_only_when_asked(clean_mcp_tables: None) -> None:
+    approver = signed_in_client()
+
+    asked = _device_grant(approver, {"label": "Loader", "scopes": ["project:read", "project:create"]})
+    default = _device_grant(approver, {"label": "Everyday"})
+    full = _device_grant(approver, {"label": "Everyday", "scopes": FULL_USER_SCOPES + ["catalog:read"]})
+
+    assert asked["scopes"] == ["project:read", "project:create"]
+    assert asked["project_id"] is None
+    assert "project:create" not in default["scopes"]
+    assert "project:create" not in full["scopes"]
 
 
 # ------------------------------- asset uploads -------------------------------
@@ -280,6 +311,34 @@ def test_completion_failure_does_not_fail_other_items(
     assert [item.ok for item in completed.items] == [True, False, False]
     assert cast(Any, completed.items[1].error).code == "asset_mime_not_allowed"
     assert cast(Any, completed.items[2].error).code == "asset_not_found"
+
+
+def test_unexpected_intent_failure_does_not_abort_the_batch(
+    clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch, fake_r2: FakeR2Client
+) -> None:
+    client = signed_in_client()
+    project_id = cast(str, create_project(client)["id"])
+    _use_user_token(client, monkeypatch, FULL_USER_SCOPES)
+    real_intent = AssetService.create_upload_intent
+
+    def fail_on_second_file(self: AssetService, access: Any, payload: Any) -> Any:
+        if payload.original_filename == "b.pdf":
+            raise RuntimeError("internal detail")
+        return real_intent(self, access, payload)
+
+    monkeypatch.setattr(AssetService, "create_upload_intent", fail_on_second_file)
+
+    created = tool_create_asset_upload_intents(
+        project_id,
+        [_intent(PDF), _intent(PDF + b"b", filename="b.pdf"), _intent(PDF + b"c", filename="c.pdf")],
+        CTX,
+        allow_env_token=True,
+    )
+
+    assert [item.ok for item in created.items] == [True, False, True]
+    assert all(item.upload_url for item in created.items if item.ok)
+    assert cast(Any, created.items[1].error).code == "asset_upload_intent_failed"
+    assert "internal detail" not in created.model_dump_json()
 
 
 def test_asset_upload_tools_require_asset_write(clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -448,12 +507,113 @@ def test_attach_weather_source_rejects_unusable_asset(
     assert client.get(f"/api/v1/projects/{project_id}/climate/sources").json()["items"] == []
 
 
-def test_attach_weather_source_requires_asset_write(clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "scopes",
+    [["project:read", "project:write", "asset:read"], ["project:read", "asset:read", "asset:write"]],
+    ids=["no_asset_write", "no_project_write"],
+)
+def test_attach_weather_source_requires_both_write_scopes(
+    scopes: list[str], clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = signed_in_client()
     project_id = cast(str, create_project(client)["id"])
-    _use_user_token(client, monkeypatch, ["project:read", "project:write", "asset:read"])
+    _use_user_token(client, monkeypatch, scopes)
 
     with pytest.raises(ToolError) as excinfo:
         tool_attach_weather_source(project_id, "asset_x", CTX, allow_env_token=True)
 
     assert json.loads(str(excinfo.value))["code"] == "mcp_scope_insufficient"
+
+
+# --------------------------- boundaries and caps -----------------------------
+
+
+def test_project_token_is_refused_on_another_project(clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = signed_in_client()
+    project_a = create_project(client, "2426")
+    project_b = cast(str, create_project(client, "2427")["id"])
+    _use_project_token(client, monkeypatch, project_a["id"], FULL_USER_SCOPES)
+
+    calls = [
+        lambda: tool_create_status_items(project_b, [{"title": "x"}], CTX, allow_env_token=True),
+        lambda: tool_create_asset_upload_intents(project_b, [_intent(PDF)], CTX, allow_env_token=True),
+        lambda: tool_attach_weather_source(project_b, "asset_x", CTX, allow_env_token=True),
+    ]
+    for call in calls:
+        with pytest.raises(ToolError) as excinfo:
+            call()
+        assert _error(excinfo)["code"] == "mcp_project_scope_mismatch"
+    assert client.get(f"/api/v1/projects/{project_b}/status-items").json()["items"] == []
+
+
+def test_batches_over_fifty_are_rejected_whole(clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = signed_in_client()
+    project_id = cast(str, create_project(client)["id"])
+    _use_user_token(client, monkeypatch, FULL_USER_SCOPES)
+    intents = [_intent(PDF + str(index).encode(), filename=f"{index}.pdf") for index in range(51)]
+
+    calls = [
+        lambda: tool_create_asset_upload_intents(project_id, intents, CTX, allow_env_token=True),
+        lambda: tool_complete_asset_uploads(project_id, [f"asset_{i}" for i in range(51)], CTX, allow_env_token=True),
+        lambda: tool_create_status_items(project_id, [{"title": f"{i}"} for i in range(51)], CTX, allow_env_token=True),
+    ]
+    for call in calls:
+        with pytest.raises(ToolError) as excinfo:
+            call()
+        assert _error(excinfo)["code"] == "validation_error"
+    assert client.get(f"/api/v1/projects/{project_id}/assets").json() == []
+    assert client.get(f"/api/v1/projects/{project_id}/status-items").json()["items"] == []
+
+
+def test_revoked_token_is_refused(clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = signed_in_client()
+    project_id = cast(str, create_project(client)["id"])
+    record = _use_user_token(client, monkeypatch, FULL_USER_SCOPES)
+    revoked = client.post(f"/api/v1/agent-tokens/{record['id']}/revoke", headers={"Origin": ORIGIN})
+    assert revoked.status_code == 200, revoked.text
+
+    with pytest.raises(ToolError) as excinfo:
+        tool_create_status_items(project_id, [{"title": "x"}], CTX, allow_env_token=True)
+
+    assert _error(excinfo)["code"] == "not_authenticated"
+    assert client.get(f"/api/v1/projects/{project_id}/status-items").json()["items"] == []
+
+
+def test_status_batch_is_all_or_nothing(clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = signed_in_client()
+    project_id = cast(str, create_project(client)["id"])
+    _use_user_token(client, monkeypatch, FULL_USER_SCOPES)
+    real_insert = status_repository.insert_status_item
+    calls = {"count": 0}
+
+    def fail_on_second(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise RuntimeError("simulated mid-batch failure")
+        return real_insert(*args, **kwargs)
+
+    monkeypatch.setattr(status_repository, "insert_status_item", fail_on_second)
+
+    with pytest.raises(RuntimeError):
+        tool_create_status_items(project_id, [{"title": "one"}, {"title": "two"}], CTX, allow_env_token=True)
+
+    assert calls["count"] == 2
+    assert client.get(f"/api/v1/projects/{project_id}/status-items").json()["items"] == []
+
+
+@pytest.mark.parametrize("field", ["title", "state", "order_index"])
+def test_update_status_item_rejects_null_on_required_field(
+    field: str, clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = signed_in_client()
+    project_id = cast(str, create_project(client)["id"])
+    _use_user_token(client, monkeypatch, FULL_USER_SCOPES)
+    item = tool_create_status_items(project_id, [{"title": "Keep"}], CTX, allow_env_token=True).items[0]
+
+    with pytest.raises(ToolError) as excinfo:
+        tool_update_status_item(project_id, str(item.id), {field: None}, CTX, allow_env_token=True)
+
+    error = _error(excinfo)
+    assert error["code"] == "validation_error"
+    assert cast(dict[str, list[str]], error["details"])["errors"] == [f"{field}: may be omitted but not null"]
+    assert client.get(f"/api/v1/projects/{project_id}/status-items").json()["items"][0]["title"] == "Keep"

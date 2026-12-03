@@ -174,6 +174,22 @@ def test_create_done_item_gets_completion_date_and_can_be_backdated(clean_status
     assert updated.json()["completion_date"] == yesterday
 
 
+def test_create_done_item_with_explicit_null_date_still_gets_today(clean_status_tables: None) -> None:
+    # The browser sends an explicit null; REST keeps stamping today's date
+    # (only the MCP tool treats an explicit null as "undated").
+    client = signed_in_client()
+    project_id = create_project(client)
+
+    created = client.post(
+        f"/api/v1/projects/{project_id}/status-items",
+        headers={"Origin": ORIGIN},
+        json={"title": "CAD files received", "state": "done", "completion_date": None},
+    )
+
+    assert created.status_code == 201
+    assert created.json()["completion_date"] == date.today().isoformat()
+
+
 def test_update_rejects_blank_title(clean_status_tables: None) -> None:
     client = signed_in_client()
     project_id = create_project(client)

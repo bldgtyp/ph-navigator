@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
+from typing import Any
 from uuid import UUID
 
+from psycopg import Connection
 from starlette import status
 
 from database import connection, transaction
@@ -31,31 +34,50 @@ def list_project_status_items(access: ProjectAccess) -> StatusItemListResponse:
     return StatusItemListResponse(items=[status_item_public(row) for row in rows])
 
 
-def create_status_item(
-    payload: StatusItemCreateRequest,
-    access: ProjectAccess,
-    *,
-    stamp_done_date: bool = True,
-) -> StatusItemPublic:
-    """Create a direct-write lifecycle item outside the versioned project document.
+def create_status_item(payload: StatusItemCreateRequest, access: ProjectAccess) -> StatusItemPublic:
+    """Create a direct-write lifecycle item outside the versioned project document."""
+    user = require_editor_user(access)
+    with transaction() as conn:
+        row = _insert_status_item(conn, access, _with_done_date(payload, stamp=True), user.id)
+    return status_item_public(row)
 
-    A ``done`` item without a completion date gets today's date unless
-    ``stamp_done_date`` is false. REST keeps the default (the browser sends an
-    explicit null); the MCP tool passes false only when the caller sent an
-    explicit null, so imported history can record "done, date unknown".
+
+def create_status_items(payloads: Sequence[StatusItemCreateRequest], access: ProjectAccess) -> list[StatusItemPublic]:
+    """Create several lifecycle items in order, all-or-nothing (agent batch path).
+
+    One transaction, like the default template. Date rule: a ``done`` item that
+    omits ``completion_date`` gets today's date as in REST; one that sends an
+    explicit null (present in ``model_fields_set``) stays undated, so imported
+    history can record "done, date unknown". The REST single create keeps
+    stamping an explicit null because the browser always sends the key.
     """
     user = require_editor_user(access)
-    completion_date = payload.completion_date
-    if payload.state == "done" and completion_date is None and stamp_done_date:
-        completion_date = date.today()
-    payload = payload.model_copy(update={"completion_date": completion_date})
-
     with transaction() as conn:
-        order_index = payload.order_index
-        if order_index is None:
-            order_index = repository.next_order_index(conn, access.project_id)
-        row = repository.insert_status_item(conn, access.project_id, payload, order_index, user.id)
-    return status_item_public(row)
+        rows = [
+            _insert_status_item(
+                conn,
+                access,
+                _with_done_date(payload, stamp="completion_date" not in payload.model_fields_set),
+                user.id,
+            )
+            for payload in payloads
+        ]
+    return [status_item_public(row) for row in rows]
+
+
+def _with_done_date(payload: StatusItemCreateRequest, *, stamp: bool) -> StatusItemCreateRequest:
+    if payload.state == "done" and payload.completion_date is None and stamp:
+        return payload.model_copy(update={"completion_date": date.today()})
+    return payload
+
+
+def _insert_status_item(
+    conn: Connection[Any], access: ProjectAccess, payload: StatusItemCreateRequest, user_id: UUID
+) -> dict[str, object]:
+    order_index = payload.order_index
+    if order_index is None:
+        order_index = repository.next_order_index(conn, access.project_id)
+    return repository.insert_status_item(conn, access.project_id, payload, order_index, user_id)
 
 
 def update_status_item(

@@ -1317,51 +1317,58 @@ describe("App", () => {
     expect(window.location.pathname).toBe("/account/agent-tokens");
   });
 
-  test.each([["project:read", "project:write", "asset:read", "asset:write"], ["catalog:read"]])(
-    "shows and approves a device authorization request (%s)",
-    async (...scopes) => {
-      const user = userEvent.setup();
-      const userCode = "ABCD-2345";
-      const authorization = {
-        user_code: userCode,
-        label: "Ed MacBook",
-        scopes,
-        status: "pending",
-        expires_at: "2026-08-01T17:00:00Z",
-      };
-      window.history.pushState({}, "", `/approve-agent?code=${userCode}`);
-      fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        if (url === "/api/v1/auth/session") return sessionResponse();
-        if (url === `/api/v1/agent-tokens/device/${userCode}` && init?.method === "POST") {
-          return jsonResponse({ ...authorization, status: "approved" });
-        }
-        if (url === `/api/v1/agent-tokens/device/${userCode}`) {
-          return jsonResponse(authorization);
-        }
-        return jsonResponse({}, 404);
-      });
-
-      render(<App />);
-
-      expect(await screen.findByRole("heading", { name: "Approve this agent?" })).toBeVisible();
-      expect(await screen.findByText("Ed MacBook")).toBeVisible();
-      if (scopes.includes("catalog:read")) {
-        expect(
-          screen.getByText("Read the shared material, frame, and glazing libraries"),
-        ).toBeVisible();
-        expect(screen.queryByText(/across every project/)).not.toBeInTheDocument();
-        expect(screen.queryByText(/tenant-wide project access/)).not.toBeInTheDocument();
-      } else {
-        for (const scope of scopes) {
-          expect(screen.getByText(scope, { exact: true })).toBeVisible();
-        }
-        expect(screen.getByText(/across every project/)).toBeVisible();
+  test.each([
+    ["project:read", "project:write", "asset:read", "asset:write"],
+    ["catalog:read"],
+    ["project:read", "project:create"],
+  ])("shows and approves a device authorization request (%s)", async (...scopes) => {
+    const user = userEvent.setup();
+    const userCode = "ABCD-2345";
+    const authorization = {
+      user_code: userCode,
+      label: "Ed MacBook",
+      scopes,
+      status: "pending",
+      expires_at: "2026-08-01T17:00:00Z",
+    };
+    window.history.pushState({}, "", `/approve-agent?code=${userCode}`);
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/v1/auth/session") return sessionResponse();
+      if (url === `/api/v1/agent-tokens/device/${userCode}` && init?.method === "POST") {
+        return jsonResponse({ ...authorization, status: "approved" });
       }
-      await user.click(screen.getByRole("button", { name: "Approve" }));
-      expect(await screen.findByText(/Request status:/)).toHaveTextContent("approved");
-    },
-  );
+      if (url === `/api/v1/agent-tokens/device/${userCode}`) {
+        return jsonResponse(authorization);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Approve this agent?" })).toBeVisible();
+    expect(await screen.findByText("Ed MacBook")).toBeVisible();
+    if (scopes.includes("catalog:read")) {
+      expect(
+        screen.getByText("Read the shared material, frame, and glazing libraries"),
+      ).toBeVisible();
+      expect(screen.queryByText(/across every project/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/tenant-wide project access/)).not.toBeInTheDocument();
+    } else {
+      for (const scope of scopes.filter((scope) => scope !== "project:create")) {
+        expect(screen.getByText(scope, { exact: true })).toBeVisible();
+      }
+      expect(screen.getByText(/across every project/)).toBeVisible();
+    }
+    if (scopes.includes("project:create")) {
+      expect(screen.getByText("Create new projects owned by your account")).toBeVisible();
+      expect(screen.getByText(/can also create new projects/)).toBeVisible();
+    } else {
+      expect(screen.queryByText(/can also create new projects/)).not.toBeInTheDocument();
+    }
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText(/Request status:/)).toHaveTextContent("approved");
+  });
 
   test("routes the Window-Frame Elements dashboard card to its catalog page", async () => {
     const user = userEvent.setup();
