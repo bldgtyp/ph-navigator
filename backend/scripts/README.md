@@ -98,3 +98,28 @@ cd backend && uv run python scripts/check_project_document_upgrade.py --fixtures
 cd backend && uv run python scripts/check_project_document_upgrade.py --db --strict
 cd backend && uv run python scripts/check_project_document_upgrade.py --db --fielddef-drift --strict
 ```
+
+## Legacy V0 migration (one-off)
+
+Two offline-first tools move projects out of the legacy V0 app. Plan and
+status: `planning/features/legacy-v0-migration/`. Project identity, the V0
+address, snapshots, maps and bundles live only under gitignored
+`working/legacy-v0-migration/`; neither tool holds any of it.
+
+```bash
+cd backend
+uv run python -m scripts.v0_snapshot extract --project <number> --stage records|full
+uv run python -m scripts.v0_snapshot report
+uv run python -m scripts.v0_transform build --project <number>
+```
+
+- `scripts.v0_snapshot` captures a read-only raw snapshot per project: V0 rows
+  parsed from a `pg_dump` file, V0's computed values through an allowlist of
+  read-only routes, bucket files, and Airtable records with their attachment
+  bytes. It writes nothing to V0, Airtable or PH-Navigator. `report` is
+  offline.
+- `scripts.v0_transform` is pure and offline. It turns one snapshot into a
+  bundle: a project document that passes `ProjectDocumentV1` validation,
+  project metadata, an asset manifest, an id map and a mapping report. Column
+  mappings come from private map files, not from the engine. Two builds of the
+  same inputs are byte-identical.
