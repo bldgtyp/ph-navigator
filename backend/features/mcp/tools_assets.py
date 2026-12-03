@@ -192,7 +192,7 @@ def tool_bulk_detach(
 
 def tool_create_asset_upload_intents(
     project_id: str,
-    items: list[object],
+    items: object,
     ctx: Context,
     *,
     allow_env_token: bool,
@@ -240,7 +240,7 @@ def tool_create_asset_upload_intents(
 
 def tool_complete_asset_uploads(
     project_id: str,
-    asset_ids: list[object],
+    asset_ids: object,
     ctx: Context,
     *,
     allow_env_token: bool,

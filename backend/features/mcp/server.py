@@ -12,11 +12,12 @@ tools); each stub is one line of forwarding.
 from __future__ import annotations
 
 import asyncio
+from typing import Annotated
 
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.streamable_http import TransportSecuritySettings
-from pydantic import AnyHttpUrl, StrictInt
+from pydantic import AnyHttpUrl, Field, StrictInt
 
 from config import settings
 from features.aperture_hbjson_export.mcp import tool_get_aperture_window_constructions
@@ -116,6 +117,30 @@ from features.project_status.models import StatusItemPublic
 from features.projects.models import ProjectDetail, VersionKind
 
 __all__ = ["build_mcp_server", "mcp"]
+
+# Structured arguments of the load-path tools accept any JSON value at
+# registration, so a malformed value (wrong container or element) reaches the
+# tool's own model and returns the JSON ``validation_error`` envelope with a
+# field path instead of FastMCP's plain-text argument error. The expected
+# shape is published as the parameter description.
+_CertPrograms = Annotated[object, Field(description='List of "phi" / "phius"; default empty.')]
+_StatusItems = Annotated[
+    object,
+    Field(description="List (1-50) of {title, state?, completion_date?, description?, order_index?}."),
+]
+_StatusChanges = Annotated[
+    object, Field(description="Object with any of title, state, completion_date, description, order_index.")
+]
+_UploadIntentItems = Annotated[
+    object,
+    Field(
+        description=(
+            "List (1-50) of {asset_kind, original_filename, content_type, size_bytes, "
+            "content_hash_sha256, display_name?}."
+        )
+    ),
+]
+_AssetIds = Annotated[object, Field(description="List (1-50) of asset id strings.")]
 
 
 def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
@@ -317,7 +342,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         name: str,
         bt_number: str,
         ctx: Context,
-        cert_programs: list[object] | None = None,
+        cert_programs: _CertPrograms = None,
         client: str | None = None,
         phius_number: str | None = None,
         phius_dropbox_url: str | None = None,
@@ -329,9 +354,6 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         is overwritten. Returns the same envelope as ``get_project``.
         ``cert_programs`` is a list of ``phi`` / ``phius`` (default empty).
         """
-        # Structured arguments on the load-path tools are typed loosely here so a
-        # malformed value reaches the tool's model and returns the JSON
-        # ``validation_error`` envelope with its field path, not FastMCP's text.
         return tool_create_project(
             name,
             bt_number,
@@ -385,7 +407,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
     @mcp.tool()
     def create_status_items(
         project_id: str,
-        items: list[object],
+        items: _StatusItems,
         ctx: Context,
     ) -> McpStatusItemListEnvelope:
         """Create up to 50 status items in order (requires project:write); writes directly, no draft.
@@ -401,7 +423,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
     def update_status_item(
         project_id: str,
         item_id: str,
-        changes: object,
+        changes: _StatusChanges,
         ctx: Context,
     ) -> StatusItemPublic:
         """Patch one status item (requires project:write); writes directly, no draft.
@@ -759,7 +781,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
     @mcp.tool()
     async def create_asset_upload_intents(
         project_id: str,
-        items: list[object],
+        items: _UploadIntentItems,
         ctx: Context,
     ) -> McpAssetUploadIntentsEnvelope:
         """Reserve asset rows and 10-minute signed PUT URLs for up to 50 files (requires asset:write).
@@ -778,7 +800,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
 
     @mcp.tool()
     async def complete_asset_uploads(
-        project_id: str, asset_ids: list[object], ctx: Context
+        project_id: str, asset_ids: _AssetIds, ctx: Context
     ) -> McpAssetUploadCompletionsEnvelope:
         """Verify uploaded bytes and mark up to 50 assets uploaded (requires asset:write).
 

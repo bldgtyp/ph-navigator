@@ -354,6 +354,12 @@ def test_unexpected_completion_failure_does_not_abort_the_batch(
         ("update_status_item", {"item_id": "00000000-0000-0000-0000-000000000000", "changes": ["x"]}, ""),
         ("create_asset_upload_intents", {"items": [{"asset_kind": "nope"}]}, "items.0.asset_kind"),
         ("complete_asset_uploads", {"asset_ids": [5]}, "asset_ids.0"),
+        # Wrong container types, one per structured argument.
+        ("create_project", {"name": "X", "bt_number": "9101", "cert_programs": {}}, "cert_programs"),
+        ("create_status_items", {"items": {}}, "items"),
+        ("update_status_item", {"item_id": "00000000-0000-0000-0000-000000000000", "changes": 5}, ""),
+        ("create_asset_upload_intents", {"items": None}, "items"),
+        ("complete_asset_uploads", {"asset_ids": 5}, "asset_ids"),
     ],
 )
 async def test_registered_tools_return_validation_envelope_for_malformed_arguments(

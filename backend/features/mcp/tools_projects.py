@@ -100,7 +100,7 @@ def tool_create_project(
     ctx: Context,
     *,
     allow_env_token: bool,
-    cert_programs: list[object] | None = None,
+    cert_programs: object = None,
     client: str | None = None,
     phius_number: str | None = None,
     phius_dropbox_url: str | None = None,
@@ -118,7 +118,7 @@ def tool_create_project(
             "name": name,
             "bt_number": bt_number,
             "client": client,
-            "cert_programs": cert_programs or [],
+            "cert_programs": [] if cert_programs is None else cert_programs,
             "phius_number": phius_number,
             "phius_dropbox_url": phius_dropbox_url,
         },
@@ -244,7 +244,7 @@ def tool_list_status_items(project_id: str, ctx: Context, *, allow_env_token: bo
 
 def tool_create_status_items(
     project_id: str,
-    items: list[object],
+    items: object,
     ctx: Context,
     *,
     allow_env_token: bool,
