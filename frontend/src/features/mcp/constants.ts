@@ -2,6 +2,14 @@ import type { McpScope } from "./types";
 
 export const CATALOG_READ_SCOPE_LABEL = "Read the shared material, frame, and glazing libraries";
 
+export const PROJECT_CREATE_SCOPE_LABEL = "Create new projects owned by your account";
+
+/** Plain-language chips on the approval page; other scopes show their raw name. */
+export const MCP_SCOPE_LABELS: Partial<Record<McpScope, string>> = {
+  "catalog:read": CATALOG_READ_SCOPE_LABEL,
+  "project:create": PROJECT_CREATE_SCOPE_LABEL,
+};
+
 export const REQUIRED_MCP_SCOPE: McpScope = "project:read";
 
 export const MCP_SCOPES: McpScope[] = [

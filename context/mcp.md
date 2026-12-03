@@ -38,6 +38,22 @@ asset access and does not change the project `READ_ONLY_SCOPES` default.
 Project/asset scopes still require `project:read`, including when combined
 with `catalog:read`.
 
+`project:create` permits a user-scoped token to call `create_project`; the new
+project is owned by the token's issuer. It is opt-in and user-token-only:
+
+- It is not part of the default full grant (`ALL_MCP_SCOPES`, used by
+  `phn_login` and the local-dev token script). A caller must request it by
+  name, e.g. `phn_login --scope project:read --scope project:create ...
+  --credentials <separate file>` (so the everyday credential is not replaced), and
+  the approving human sees it in the requested scopes. Tokens issued before it
+  existed do not gain it.
+- Project-scoped token issuance refuses it (`422 mcp_scope_user_token_only`),
+  and a database CHECK (`ck_mcp_tokens_project_create_user_only`, migration
+  `20261202_0015`) rejects any `mcp_tokens` row that pairs it with a
+  `project_id`.
+- It needs `project:read` like every project grant, and grants nothing else:
+  writing into the new project still needs `project:write` / `asset:write`.
+
 Project-document writes land in the issuing editor's draft, not directly in the
 saved version. The normal write loop is:
 
@@ -89,10 +105,14 @@ project id exists.
 | `list_project_climate_sources`, `get_project_location`, `get_project_sun_path` | `project:read` |
 | `list_climate_datasets`, `search_climate_locations`, `get_climate_location`, `search_catalog_materials`, `list_catalog_frame_types`, `list_catalog_glazing_types` | valid MCP token (HTTP transport / production stdio bridge also requires `project:read`) |
 | `list_assets`, `resolve_asset_urls`, `get_asset_url`, `start_bulk_download`, `get_job` | `asset:read` plus project access |
+| `create_asset_upload_intents`, `complete_asset_uploads` | `asset:write` plus project access |
 | `bulk_attach`, `bulk_detach` | `project:write` and `asset:write` |
+| `attach_weather_source` | `project:write` and `asset:write` |
 | `apply_envelope_command`, `apply_aperture_command`, custom-field mutation tools | `project:write` |
 | `replace_table`, `preview_replace_table`, `save_draft`, `save_draft_as`, `discard_draft`, `update_project` | `project:write` |
+| `create_status_items`, `update_status_item` | `project:write` |
 | `delete_project`, `restore_project`, `hard_delete_project` | `project:write` |
+| `create_project` | `project:create` on a user-scoped token (project tokens are refused with `mcp_project_scope_mismatch`) |
 | HBJSON model/file tools | project access; write tools require write scope |
 
 ## Registered Tool Names
@@ -104,11 +124,16 @@ once, and every name here must be registered by `build_mcp_server`.
 - `add_custom_field`
 - `apply_aperture_command`
 - `apply_envelope_command`
+- `attach_weather_source`
 - `bulk_attach`
 - `bulk_detach`
 - `calculate_aperture_u_values`
 - `change_custom_field_type`
+- `complete_asset_uploads`
+- `create_asset_upload_intents`
 - `create_hbjson_file`
+- `create_project`
+- `create_status_items`
 - `delete_custom_field`
 - `delete_hbjson_file`
 - `delete_project`
@@ -166,6 +191,7 @@ once, and every name here must be registered by `build_mcp_server`.
 - `set_custom_field_formula`
 - `start_bulk_download`
 - `update_project`
+- `update_status_item`
 <!-- mcp-tool-inventory:end -->
 
 ## Tool Inventory
@@ -274,6 +300,57 @@ including semantic-command tables, but it is the lower-level primitive.
 - Custom-field mutation tools add, rename, duplicate, delete, type-convert,
   edit options, set descriptions, and set formulas on table field schemas.
 
+### Project Creation, Uploads, Status Items, And Weather
+
+These tools let an agent build a project end to end without browser-session
+routes. Each wraps the service its REST route calls, with the same validation,
+access checks and audit; none writes the project document, so there is no
+draft or etag.
+
+- `create_project(name, bt_number, cert_programs?, client?, phius_number?,
+  phius_dropbox_url?)` wraps `POST /api/v1/projects`: same fields and defaults
+  (`cert_programs` defaults to `[]`), same seeded initial working version, same
+  `project_create` audit row, owned by the token's issuer. Returns the
+  `get_project` envelope (`project`, `active_version`, `versions`). A BT number
+  already in use returns `bt_number_taken` / `fatal`; nothing is overwritten.
+  `details` names the holding project only when the issuer can reach it, and
+  is empty otherwise.
+- `create_asset_upload_intents(project_id, items[])` takes the REST bulk
+  upload-intent items (`asset_kind`, `original_filename`, `content_type`,
+  `size_bytes`, `content_hash_sha256`, `display_name?`; at most 50) and returns
+  per-item `{index, ok, asset, upload_url, expires_at, duplicate_of, error}`;
+  as in REST bulk intent, one item's failure of any kind does not abort the rest.
+  The client PUTs the bytes to `upload_url` itself; no tool carries bytes. A
+  file whose hash already exists in the project returns `duplicate_of` and the
+  existing `asset` with no URL: `asset.upload_status` tells a finished
+  duplicate (`uploaded`) from a `pending` or `failed` one. (A failed or pending
+  duplicate cannot currently be re-uploaded; that is a known server defect.)
+- `complete_asset_uploads(project_id, asset_ids[])` (at most 50) runs the REST
+  completion check per asset and returns per-item `{index, asset_id, ok,
+  asset, error}` plus `partial_failure`; one failure never fails the others.
+  Thumbnails, which REST renders after the response, are rendered inline after
+  the batch, best-effort. This tool, `create_asset_upload_intents` and
+  `attach_weather_source` run in a worker thread, off the server event loop.
+- `create_status_items(project_id, items[])` (at most 50; one transaction,
+  all-or-nothing) and `update_status_item(project_id, item_id,
+  changes)` use the REST create and patch fields (`title`, `state`,
+  `completion_date`, `description`, `order_index`). Presence matters: a `done`
+  item that omits `completion_date` gets today's date as in REST, while an
+  explicit `"completion_date": null` keeps it undated. `changes` is a PATCH:
+  only keys present are written, so `{"completion_date": null}` clears a date;
+  `title`, `state` and `order_index` may be omitted but not null
+  (`validation_error`). An item id from another project returns `status_item_not_found` / `refresh`.
+- `attach_weather_source(project_id, epw_asset_id, stat_asset_id?,
+  ddy_asset_id?)` wraps `POST .../climate/sources/weather/from-upload`: it
+  validates the uploaded `epw`/`stat`/`ddy` assets, replaces the project's
+  single weather source, and sets the project location's `epw_asset_id`. A
+  missing asset returns `asset_not_found`, a wrong kind
+  `asset_kind_mismatch`, and an unfinished upload `asset_upload_incomplete` /
+  `refresh`.
+
+Validation failures on these tools return `validation_error` / `fatal` with
+`details.errors` entries prefixed by their field path (`items.1.title: ...`).
+
 ### Envelope, Aperture, Assets, Climate, And HBJSON
 
 The MCP server also exposes read/report tools for envelope assemblies, project
@@ -293,6 +370,8 @@ Signed-in users issue, list, and revoke account-level agent tokens through:
 
 Agent tokens default to a 365-day expiry. They have no fixed `project_id` and
 are re-checked against the issuing user's current project reach on every call.
+Only these user-scoped tokens (issued directly or through the device flow) may
+carry `project:create`, and only when it is requested by name.
 The account menu's **My agent tokens** page lists and revokes them. Interactive
 device authorization avoids exposing the plaintext token to the approving
 human:

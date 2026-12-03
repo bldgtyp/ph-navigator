@@ -18,6 +18,7 @@ import httpx
 
 from features.mcp.models import (
     ALL_MCP_SCOPES,
+    GRANTABLE_USER_SCOPES,
     McpDeviceAuthorizationApprovedPoll,
     McpDeviceAuthorizationDeniedPoll,
     McpDeviceAuthorizationExpiredPoll,
@@ -146,9 +147,11 @@ def main() -> None:
     parser.add_argument(
         "--scope",
         action="append",
-        choices=list(ALL_MCP_SCOPES),
+        choices=list(GRANTABLE_USER_SCOPES),
         dest="scopes",
-        help="Repeat to override the default full agent scopes.",
+        help=(
+            "Repeat to override the default full agent scopes. project:create is opt-in and never part of the default."
+        ),
     )
     parser.add_argument(
         "--credentials",

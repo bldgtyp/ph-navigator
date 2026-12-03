@@ -6,7 +6,7 @@ stay short. The helpers split into:
 * token / scope resolution (`current_token`, `require_token_scope_or_error`,
   `project_access_or_error`)
 * identifier and contract lookup (`parse_uuid`, `table_contract_or_error`,
-  `current_document_view_or_error`)
+  `current_document_view_or_error`, `validate_model_or_error`)
 * HTTP-to-MCP error translation (`raise_mcp_error`,
   `raise_http_exception_as_mcp_error`)
 * schema-mutation dispatch shared by every write tool
@@ -63,6 +63,7 @@ __all__ = [
     "raise_mcp_error",
     "require_token_scope_or_error",
     "table_contract_or_error",
+    "validate_model_or_error",
 ]
 
 
@@ -220,6 +221,25 @@ _SCHEMA_MUTATION_RECOVERABILITY: dict[str, McpRecoverability] = {
 
 
 _MutationT = TypeVar("_MutationT", bound=BaseModel)
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
+
+
+def validate_model_or_error(model_cls: type[_ModelT], data: object, message: str, ctx: Context) -> _ModelT:
+    """Validate ``data`` into ``model_cls`` or raise a fatal ``validation_error``.
+
+    Each error carries its field path (``items.0.title: ...``) so a batch
+    caller can find the offending entry. Validating from the raw mapping keeps
+    ``model_fields_set``, which is how tools tell an omitted field from an
+    explicit null.
+    """
+    try:
+        return model_cls.model_validate(data)
+    except ValidationError as exc:
+        errors = []
+        for error in exc.errors():
+            loc = ".".join(str(part) for part in error["loc"])
+            errors.append(f"{loc}: {error['msg']}" if loc else str(error["msg"]))
+        raise_mcp_error("validation_error", message, "fatal", ctx, {"errors": errors})
 
 
 def build_schema_mutation(
