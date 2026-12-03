@@ -32,9 +32,13 @@ version; the pull request's CI run is the check of record.
 
 ## Next step
 
-Ed reviews the Phase 3 spec (decisions P3-1 to P3-4) and the locally
-loaded pilot in the browser. On his go: PR A (new agent tools) from
-`main`, then PR B (loader) on the migration branch.
+PR A (the new agent tools) is implemented on branch
+`codex/mcp-load-path-tools` and open as
+[#129](https://github.com/bldgtyp/ph-navigator/pull/129): reviewed twice,
+CI green on the reviewed head, waiting on Ed to merge. Then PR B (the
+loader) on the migration branch, then the local pilot through agent tools
+only. Ed's review of the locally loaded pilot and the six open pilot
+decisions run alongside.
 
 ## Phase 1 gaps — closed 2026-12-02
 
@@ -178,3 +182,5 @@ output. Each needs a reproducing test before it is fixed.
 | 2026-12-02 | Backend CI gate | `make ci-backend` locally: format, lint, boundary check, type check, migrations, full test suite | Pass; 2,044 tests |
 | 2026-12-02 | Pilot loads into local dev | Spike: existing agent tools plus browser-session routes for project create, upload, status items and weather source. Reviewer read the saved document from the local database and compared it with the bundle | Valid; every count equal; assemblies and rooms equal value for value; window types equal by resolved names; no placeholder ids left; 110 asset ids |
 | 2026-12-02 | Custom single-select on equipment tables fails in the target | Reproduced in the spike project on one equipment table, through two write routes | Confirmed; rooms unaffected |
+| 2026-12-02 | PR A, new agent tools | Local `make ci` on the branch head: backend 2,053 passed; frontend one known workstation-only failure, build passes. GitHub CI on the last reviewed head: backend and frontend green | Implemented on branch; PR #129 open |
+| 2026-12-02 | PR A review | One adversarial pass before opening (nine items fixed); two Codex review cycles on the stronger model (two findings, then one; all fixed, every thread answered) | The last fix (`b68e9bd5`, wrong-container argument errors) landed after the second cycle and is unreviewed: it is owed one review pass before this packet is archived |

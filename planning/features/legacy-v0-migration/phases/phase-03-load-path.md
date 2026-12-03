@@ -1,7 +1,7 @@
 ---
 DATE: 2026-12-02
 TIME: 23:10 EST
-STATUS: Scoped — spike done, spec drafted for Ed's review. No load-path code yet.
+STATUS: In progress — P3-1 and P3-2 accepted by Ed 2026-12-02; PR A implemented on branch (PR #129, not merged); PR B not started.
 AUTHOR: Claude (with Ed May)
 SCOPE: Phase 3 of the V0 migration: the spike's findings, the new agent tools the loader needs, the loader, and how the work is split into pull requests.
 RELATED: ../README.md; ../PLAN.md §1.3 and §3; ../STATUS.md; context/mcp.md; context/technical-requirements/llm-mcp-schema.md
@@ -79,8 +79,8 @@ project.
 
 | # | Decision | Recommendation |
 | --- | --- | --- |
-| P3-1 | Tool set above | Accept as listed; no frame or glazing tool |
-| P3-2 | Scope for `create_project` | A new `project:create` scope, so tokens already issued with `project:write` do not gain the ability to create projects. Alternative: allow any user-scoped token with `project:write` |
+| P3-1 | Tool set above | **Accepted 2026-12-02.** Built in PR #129 as six tools: upload intents and completion are two tools, status items create and update are two |
+| P3-2 | Scope for `create_project` | **Accepted 2026-12-02:** a new `project:create` scope, user-scoped tokens only, granted only when asked for by name. It needs a small schema migration, so the production deploy of PR A carries one |
 | P3-3 | Files the loader uploads | Only files a row or the model slot references, the latest model file and the weather file. Everything else stays in the snapshot |
 | P3-4 | Server defects found by the spike (section 5) | File all three; fix the option-list one before the remaining projects are loaded, so select columns on equipment tables can stay selects |
 
