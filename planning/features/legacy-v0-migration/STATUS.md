@@ -1,0 +1,179 @@
+---
+DATE: 2026-12-02
+TIME: 21:30 EST
+STATUS: In progress
+AUTHOR: Claude (with Ed May)
+SCOPE: Current state, open decisions and verification ledger for the V0 migration.
+RELATED: README.md; PRD.md; PLAN.md
+ISSUE: https://github.com/bldgtyp/ph-navigator/issues/128
+---
+
+# Legacy V0 migration — status
+
+## State
+
+**Phase 2 built and reviewed; twelve of the pilot report's eighteen
+decisions are answered and applied (2026-12-02).** The transform runs
+offline from a snapshot and writes a bundle: one project document that
+passes the repository's own validation, project metadata, status items,
+model files, an asset manifest, an id map and the mapping report. Ed's
+answers live in the pilot's override file; the rebuilt bundle has every
+material, frame and glazing matched to the catalog, so nothing blocks a
+load. The old-versus-new comparison for the projects that already exist in
+PH-Navigator (D-4) is written. No writes anywhere.
+
+The extractor, the transform, their tests and this packet are committed on
+a feature branch (not merged, no pull request yet). The simplify review
+and the docs pass have run. The backend CI job passed locally before the
+commit, with the new tests under the repository's own test setup. The
+frontend job, which this work does not touch, had one failing test on the
+workstation's newer Node version; the pull request's CI run is the check
+of record.
+
+## Next step
+
+Ed answers the six open pilot decisions (assembly exterior conditions,
+project name, client, one ventilator field, one table fit, drawings with no
+attachment slot) and decides D-4 per project. None of the six blocks Phase
+3. Phase 3 starts on his go.
+
+## Phase 1 gaps — closed 2026-12-02
+
+1. **Base schema and unmapped tables.** Captured for every base, the
+   unlinked one included: field names and types, and the records and
+   attachments of every table V0 does not map.
+2. **Tables V0 can no longer serve.** Seven mapped table ids no longer
+   exist in their two bases. In one base the rooms table had been recreated
+   under a new id; in the other, the separate window-type tables had been
+   replaced by one combined table. Both replacements are captured. The
+   remaining four tables are gone from Airtable and have no successor.
+3. **The unlinked project.** Its whole base is captured.
+
+## Decisions
+
+| # | Decision | Outcome |
+| --- | --- | --- |
+| D-1 | Data scope per project | **Decided 2026-12-02:** Tiers 1–3, everything that has a target table, with the source-of-truth rule in PRD §3.2 |
+| D-2 | Load path | **Decided 2026-12-02:** Path A, extend the MCP tools (PLAN §1.3) |
+| D-3 | Pilot | **Decided 2026-12-02:** one pilot, the current-template project named in the ledger. The project first proposed is an empty shell in V0 and becomes a Phase 5 special case |
+| D-4 | Projects that already exist in PH-Navigator under the same number | **Decided 2026-12-02:** back up, produce an old-versus-new comparison for each, Ed decides per project. No writes to them until then |
+| D-5 | Data with no target table (PRD §3.3) | Open. Default: leave in Airtable and the snapshot; no new tables in this packet. The pilot adds one such table: a certification RFI tracker with attachments |
+| D-6 | Freeze date for V0 edits, per owner | **Decided 2026-12-02:** V0 is already frozen. Nobody edits or adds data in it; it is still read. V0 rows from the 2026-12-02 dump are final. This says nothing about the Airtable bases, which may still be edited: Airtable records are read again just before each project's transform and load |
+| D-7 | Placeholder / test projects in V0 | Open. Default: mark `not migrating` |
+| D-8 | Old-layout project: frame rows exist but no glazing table | Open. Decide at its Phase 5 checkpoint |
+| D-9 | Route for reading Airtable directly (schema, unmapped tables, replaced tables, the unlinked base) | **Decided 2026-12-02:** read-only, with access that already exists; no new credential and no secret written to disk. Method in the ledger; the script is private and stays out of the repository |
+| D-10 | When to commit the extractor | **Decided 2026-12-02:** committed with the packet and the transform on a feature branch, on Ed's instruction |
+
+## Verified facts (2026-12-02)
+
+- V0 is three Render resources: a static site, a web service and a Postgres
+  instance.
+- V0 holds 28 projects; counts are in PRD §2.
+- Linked bases can be read through V0 (probe in the ledger).
+- The Airtable connector returns downloadable attachment URLs.
+- PH-Navigator's REST write routes are cookie-session only; MCP has no
+  project-create, byte-upload or status-item-write tool. Manufacturer
+  filters are reachable through aperture commands.
+- PH-Navigator catalog ids are name-derived; V0's are Airtable record ids.
+- The pilot has datasheets, steel-stud segments,
+  continuous-insulation segments, manufacturer filters, assemblies and
+  apertures in V0.
+- Project bases were made by duplicating earlier bases: table ids repeat
+  across bases, and record ids repeat across many project pairs. Some
+  projects hold rows whose content is identical to the same record in
+  another project's base. In the pilot this is every row of one window
+  table. PLAN §1.2 "Inherited rows" covers it.
+- The production catalog is not the committed seed: it holds more rows in
+  all three tables. The transform matches names against a private export
+  of the production catalog, taken read-only.
+- The target cannot hold a project-only frame or glazing: a pick needs a
+  catalog row. Every frame or glazing name that misses the catalog blocks
+  that window type from loading until the name is aliased or the row is
+  added to the catalog. Materials can be project-only.
+- Where a V0 name matches the catalog, values differ by rounding (the
+  catalog keeps fewer decimals), so the computed-value acceptance check
+  needs a tolerance.
+- The agent write surface accepts client-chosen ids for table rows, custom
+  fields, select options, assemblies, layers, segments, project materials
+  and aperture types. Project frames, project glazings and assets get
+  server ids, so the loader remaps exactly those. The target document
+  validates and its assembly and aperture calculators run with no
+  database.
+- V0 stores no assembly type, exterior condition or status-item state, and
+  one specification status per segment where the target holds one per
+  material plus a datasheet status. The transform fills these by stated
+  rules and lists each as a decision in the mapping report.
+- A base's own configuration table can carry another project's name and
+  number, because bases were copied. Project name and number come from
+  V0, never from that table.
+- The target's assembly calculator applies no steel-stud derating; V0's
+  does. Steel-stud assemblies therefore differ by more than rounding.
+- V0's catalog rows for frames and glazings point their datasheet links at
+  Airtable URLs that have expired. Those files are not in the snapshot.
+
+## Not verified
+
+- Which V0 resources bill, and how much: inferred from plan names only.
+- That nothing else calls the V0 URLs. One time-boxed sweep of the sibling
+  repositories returned no hits but did not confirm it ran to completion;
+  it is repeated properly as a Phase 6 gate.
+- Whether aperture types with frame and glazing picks can be written at
+  volume through the agent surface (Phase 3 spike).
+- What Render suspension does to billing for each resource type.
+- That the snapshot has a second independent copy. Dump and snapshots are
+  both in one synced folder tree.
+- The transform on any project other than the pilot.
+- Most of the production side of the D-4 comparison: read by a subagent
+  through the read-only tools; two claims spot-checked.
+- That custom single-select fields fail on equipment tables in the target.
+  One offline reproduction by a research pass; the transform stores those
+  columns as text meanwhile.
+
+## Known follow-ups in the tools (before Phase 5)
+
+Found by the simplify review on 2026-12-02; none changes the pilot's
+output. Each needs a reproducing test before it is fixed.
+
+- A status table whose current-step value is stored as a number, not text,
+  would mark every step as not done.
+- "Latest model file" is chosen by sorting the date as text, which is only
+  right for ISO dates.
+- A record with several links into a single-link field can list one
+  unresolved link twice in the report.
+- The engine names one source table in its own strings, against the rule
+  that all source names live in the map.
+- Extractor status fields are plain strings with the allowed values in
+  comments; the download-host check accepts lookalike subdomains of two
+  allowlisted hosts.
+
+## Verification ledger
+
+| Date | Check | Method | Result |
+| --- | --- | --- | --- |
+| 2026-12-02 | Dump equals live at dump time | Row counts, 19 tables, dump against live | Equal |
+| 2026-12-02 | V0 unchanged between the dump and the end of the snapshot run | Count, max id and a content fingerprint for 11 tables, dump against live after the run | Equal; the newest timestamped V0 edit predates the dump by five weeks |
+| 2026-12-02 | Snapshot V0 rows equal the dump | Independent parse of the dump, outside the extractor: per-project assembly and aperture counts, totals for 11 tables | Equal, no orphans |
+| 2026-12-02 | Pilot rows are content-faithful | Field-by-field comparison of every pilot segment row against an independent dump parse | 0 differences |
+| 2026-12-02 | Catalog rows captured for every reference | Every material, frame and glazing id referenced by a project has its catalog row in that project's snapshot; every element's frame and glazing row is present | No gaps, all projects |
+| 2026-12-02 | Attachments complete | Attachment ids found by raw text search of the record files against the download index, all projects | 1,784 found, 1,784 on disk |
+| 2026-12-02 | File integrity | Extractor's independent pass re-hashed all 1,836 files; reviewer re-hashed all 197 pilot attachments | 0 mismatches; each datasheet's MD5 equals the hash V0 stored at upload |
+| 2026-12-02 | Computed values | One response file per assembly and per aperture type | 623 of 623 |
+| 2026-12-02 | Extractor calls only read-only V0 handlers | The three allowlisted handlers and their service functions read in the V0 source | Query-only; session closes without commit |
+| 2026-12-02 | No secrets in the snapshot | Text search of every snapshot, log and config file for token and password-hash shapes | None |
+| 2026-12-02 | No client identifiers in the extractor or its tests | Text search for project numbers, base ids, hosts and names | None |
+| 2026-12-02 | Cause of the seven table errors | Each table id read directly from Airtable | Not found in its base (gap 2) |
+| 2026-12-02 | Airtable records in the snapshot equal Airtable | Every mapped table re-read directly from Airtable and compared record by record, ids and field content, signed URLs ignored | 521 tables, 12,799 records, all equal. The 7 remaining mapped tables do not exist |
+| 2026-12-02 | Directly read tables complete | Attachment ids by raw text search against the download indexes; every new file re-hashed | 26 tables, 134 attachment ids, none missing, 0 mismatches |
+| 2026-12-02 | No secrets written by the direct read | Text search of the script, snapshots and logs for token shapes | None |
+| 2026-12-02 | Pilot bundle validates | Reviewer loaded the document with the repository's document model, database unreachable | Valid; every row count equals the source |
+| 2026-12-02 | Transform is deterministic | Two builds, hash of every bundle file | Identical |
+| 2026-12-02 | Pilot envelope is faithful | Layer order, thickness and material per layer against V0 rows; series R summed by hand from V0 values against V0's computed R, assemblies without steel studs | No mismatches; 18 of 18 equal |
+| 2026-12-02 | Pilot computed values | The target's own calculators on the bundle against V0's captured values | 19 of 21 assemblies and 36 of 36 window types within 0.5%. The two outside are steel-stud walls: V0 derates the stud layer, the target does not. The rest of the difference is catalog rounding |
+| 2026-12-02 | Pilot windows are faithful | All 152 elements against V0 rows: grid, spans, operation, frame per side, glazing | No mismatches |
+| 2026-12-02 | Unit conversions | Converted values against Airtable's own SI formula columns for two tables | Equal to five decimals or better |
+| 2026-12-02 | Asset manifest | Every file present and re-hashed; every placeholder id in the document resolves to a manifest entry | 213 files, 0 missing, 0 mismatches |
+| 2026-12-02 | Transform code hygiene | 16 tests in isolation, lint, format, type check, boundary check; text search for client identifiers | Pass; none found |
+| 2026-12-02 | Owner's answers applied | Rebuilt bundle read back: every project material, frame and glazing carries a catalog origin whose catalog name equals the row name; promoted room airflows against Airtable's own SI formula columns; promoted tags and bedroom counts against the source | 11, 20 and 7 of 11, 20 and 7; airflows equal to five decimals; no mismatches |
+| 2026-12-02 | Pilot computed values after aliases | The target's calculators on the rebuilt bundle against V0's captured values | 19 of 21 assemblies (the two steel-stud walls outside) and 36 of 36 window types within 0.5% |
+| 2026-12-02 | D-4 comparison, production side | Two claims re-read from production through the read-only tools | Both hold |
+| 2026-12-02 | Backend CI gate | `make ci-backend` locally: format, lint, boundary check, type check, migrations, full test suite | Pass; 2,044 tests |
