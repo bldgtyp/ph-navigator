@@ -192,7 +192,7 @@ def tool_bulk_detach(
 
 def tool_create_asset_upload_intents(
     project_id: str,
-    items: list[dict[str, object]],
+    items: list[object],
     ctx: Context,
     *,
     allow_env_token: bool,
@@ -240,7 +240,7 @@ def tool_create_asset_upload_intents(
 
 def tool_complete_asset_uploads(
     project_id: str,
-    asset_ids: list[str],
+    asset_ids: list[object],
     ctx: Context,
     *,
     allow_env_token: bool,
@@ -266,6 +266,13 @@ def tool_complete_asset_uploads(
             asset = service.complete_upload(access, asset_id, background_tasks)
         except HTTPException as exc:
             error = _item_error(exc, "asset_upload_complete_failed", "Asset upload completion failed.")
+            results.append(McpAssetUploadCompletionResult(index=index, asset_id=asset_id, ok=False, error=error))
+            continue
+        except Exception as exc:
+            # Earlier completions are committed and their thumbnails queued, so an
+            # unexpected failure (e.g. a DB error on a malformed id) stays per item.
+            log.warning("mcp.asset_upload_complete_failed", project_id=str(parsed_project_id), error=str(exc))
+            error = McpItemError(code="asset_upload_complete_failed", message="Asset upload completion failed.")
             results.append(McpAssetUploadCompletionResult(index=index, asset_id=asset_id, ok=False, error=error))
             continue
         results.append(McpAssetUploadCompletionResult(index=index, asset_id=asset_id, ok=True, asset=asset))

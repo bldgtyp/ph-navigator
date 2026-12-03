@@ -28,7 +28,6 @@ from features.project_status.models import StatusItemCreateRequest, StatusItemPu
 from features.project_status.service import create_status_items, list_project_status_items, update_status_item
 from features.projects.access import user_may_reach_project
 from features.projects.models import (
-    CertificationProgram,
     CreateProjectRequest,
     ProjectDeleteRequest,
     ProjectDetail,
@@ -101,7 +100,7 @@ def tool_create_project(
     ctx: Context,
     *,
     allow_env_token: bool,
-    cert_programs: list[CertificationProgram] | None = None,
+    cert_programs: list[object] | None = None,
     client: str | None = None,
     phius_number: str | None = None,
     phius_dropbox_url: str | None = None,
@@ -245,7 +244,7 @@ def tool_list_status_items(project_id: str, ctx: Context, *, allow_env_token: bo
 
 def tool_create_status_items(
     project_id: str,
-    items: list[dict[str, object]],
+    items: list[object],
     ctx: Context,
     *,
     allow_env_token: bool,
@@ -274,7 +273,7 @@ def tool_create_status_items(
 def tool_update_status_item(
     project_id: str,
     item_id: str,
-    changes: dict[str, object],
+    changes: object,
     ctx: Context,
     *,
     allow_env_token: bool,

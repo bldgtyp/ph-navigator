@@ -113,7 +113,7 @@ from features.project_document.models import (
 )
 from features.project_document.tables.contracts import TableReplacePreviewResponse
 from features.project_status.models import StatusItemPublic
-from features.projects.models import CertificationProgram, ProjectDetail, VersionKind
+from features.projects.models import ProjectDetail, VersionKind
 
 __all__ = ["build_mcp_server", "mcp"]
 
@@ -317,7 +317,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         name: str,
         bt_number: str,
         ctx: Context,
-        cert_programs: list[CertificationProgram] | None = None,
+        cert_programs: list[object] | None = None,
         client: str | None = None,
         phius_number: str | None = None,
         phius_dropbox_url: str | None = None,
@@ -327,7 +327,11 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         Requires a user-scoped token holding project:create; project-scoped tokens
         are refused. A BT number already in use returns ``bt_number_taken``; nothing
         is overwritten. Returns the same envelope as ``get_project``.
+        ``cert_programs`` is a list of ``phi`` / ``phius`` (default empty).
         """
+        # Structured arguments on the load-path tools are typed loosely here so a
+        # malformed value reaches the tool's model and returns the JSON
+        # ``validation_error`` envelope with its field path, not FastMCP's text.
         return tool_create_project(
             name,
             bt_number,
@@ -381,7 +385,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
     @mcp.tool()
     def create_status_items(
         project_id: str,
-        items: list[dict[str, object]],
+        items: list[object],
         ctx: Context,
     ) -> McpStatusItemListEnvelope:
         """Create up to 50 status items in order (requires project:write); writes directly, no draft.
@@ -397,7 +401,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
     def update_status_item(
         project_id: str,
         item_id: str,
-        changes: dict[str, object],
+        changes: object,
         ctx: Context,
     ) -> StatusItemPublic:
         """Patch one status item (requires project:write); writes directly, no draft.
@@ -755,7 +759,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
     @mcp.tool()
     async def create_asset_upload_intents(
         project_id: str,
-        items: list[dict[str, object]],
+        items: list[object],
         ctx: Context,
     ) -> McpAssetUploadIntentsEnvelope:
         """Reserve asset rows and 10-minute signed PUT URLs for up to 50 files (requires asset:write).
@@ -774,7 +778,7 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
 
     @mcp.tool()
     async def complete_asset_uploads(
-        project_id: str, asset_ids: list[str], ctx: Context
+        project_id: str, asset_ids: list[object], ctx: Context
     ) -> McpAssetUploadCompletionsEnvelope:
         """Verify uploaded bytes and mark up to 50 assets uploaded (requires asset:write).
 

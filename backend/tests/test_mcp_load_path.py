@@ -313,6 +313,71 @@ def test_completion_failure_does_not_fail_other_items(
     assert cast(Any, completed.items[2].error).code == "asset_not_found"
 
 
+def test_unexpected_completion_failure_does_not_abort_the_batch(
+    clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = signed_in_client()
+    project_id = cast(str, create_project(client)["id"])
+    _use_user_token(client, monkeypatch, FULL_USER_SCOPES)
+    r2 = FakeR2Client()
+    rendered: list[str] = []
+
+    class RecordingThumbnailer(NoopThumbnailer):
+        def render_for_asset(self, project_id: Any, asset_id: str) -> None:
+            rendered.append(asset_id)
+
+    service = AssetService(r2, RecordingThumbnailer())
+    monkeypatch.setattr("features.mcp.tools.get_asset_service", lambda: service)
+    created = tool_create_asset_upload_intents(
+        project_id, [_intent(PDF), _intent(PDF + b"c", filename="c.pdf")], CTX, allow_env_token=True
+    )
+    first, last = (cast(Any, item.asset) for item in created.items)
+    r2.put_object(first.object_key, PDF, "application/pdf")
+    r2.put_object(last.object_key, PDF + b"c", "application/pdf")
+
+    # A NUL byte in the id makes PostgreSQL raise a DataError, not an HTTPException.
+    completed = tool_complete_asset_uploads(project_id, [first.id, "asset_\x00bad", last.id], CTX, allow_env_token=True)
+
+    assert [item.ok for item in completed.items] == [True, False, True]
+    error = cast(Any, completed.items[1].error)
+    assert error.code == "asset_upload_complete_failed"
+    assert "NUL" not in error.message and "\x00" not in error.message
+    assert rendered == [first.id, last.id]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("tool", "arguments", "path"),
+    [
+        ("create_project", {"name": "X", "bt_number": "9100", "cert_programs": ["invalid"]}, "cert_programs.0"),
+        ("create_status_items", {"items": ["not an object"]}, "items.0"),
+        ("update_status_item", {"item_id": "00000000-0000-0000-0000-000000000000", "changes": ["x"]}, ""),
+        ("create_asset_upload_intents", {"items": [{"asset_kind": "nope"}]}, "items.0.asset_kind"),
+        ("complete_asset_uploads", {"asset_ids": [5]}, "asset_ids.0"),
+    ],
+)
+async def test_registered_tools_return_validation_envelope_for_malformed_arguments(
+    tool: str,
+    arguments: dict[str, object],
+    path: str,
+    clean_mcp_tables: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = signed_in_client()
+    project_id = cast(str, create_project(client)["id"])
+    _use_user_token(client, monkeypatch, FULL_USER_SCOPES + ["project:create"])
+    server = build_mcp_server(allow_env_token=True)
+    if tool != "create_project":
+        arguments = {"project_id": project_id, **arguments}
+
+    with pytest.raises(ToolError) as excinfo:
+        await server.call_tool(tool, arguments)
+
+    error = json.loads(str(excinfo.value).removeprefix(f"Error executing tool {tool}: "))
+    assert error["code"] == "validation_error"
+    assert any(message.startswith(path) for message in error["details"]["errors"])
+
+
 def test_unexpected_intent_failure_does_not_abort_the_batch(
     clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch, fake_r2: FakeR2Client
 ) -> None:
