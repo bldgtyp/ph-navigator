@@ -43,7 +43,8 @@ project is owned by the token's issuer. It is opt-in and user-token-only:
 
 - It is not part of the default full grant (`ALL_MCP_SCOPES`, used by
   `phn_login` and the local-dev token script). A caller must request it by
-  name, e.g. `phn_login --scope project:read --scope project:create ...`, and
+  name, e.g. `phn_login --scope project:read --scope project:create ...
+  --credentials <separate file>` (so the everyday credential is not replaced), and
   the approving human sees it in the requested scopes. Tokens issued before it
   existed do not gain it.
 - Project-scoped token issuance refuses it (`422 mcp_scope_user_token_only`),

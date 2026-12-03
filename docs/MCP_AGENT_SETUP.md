@@ -138,7 +138,8 @@ The default credential cannot create projects. `create_project` needs the
 opt-in `project:create` scope, which only a user-scoped credential can hold
 and which must be requested by name (for example `backend/scripts/phn_login.py
 --scope project:read --scope project:write --scope asset:read --scope
-asset:write --scope project:create`, written to a separate credentials file).
+asset:write --scope project:create --credentials <separate file>`; without
+`--credentials` it would replace the everyday `~/.config/phn/credentials.json`).
 Request it only for a task that creates projects, such as a migration load.
 
 Never ask the user to copy a token, inspect the credential's token field, put a

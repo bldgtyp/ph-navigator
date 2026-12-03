@@ -352,10 +352,17 @@ async def test_update_status_item_patch_semantics_through_registered_tool(
     server = build_mcp_server(allow_env_token=True)
     _, created = await server.call_tool(
         "create_status_items",
-        {"project_id": project_id, "items": [{"title": "Step", "state": "done", "description": "Keep me"}]},
+        {
+            "project_id": project_id,
+            "items": [
+                {"title": "Step", "state": "done", "description": "Keep me"},
+                {"title": "Undated", "state": "done", "completion_date": None},
+            ],
+        },
     )
-    item = cast(dict[str, Any], created)["items"][0]
+    item, undated = cast(dict[str, Any], created)["items"]
     assert item["completion_date"] == date.today().isoformat()
+    assert undated["completion_date"] is None
 
     _, cleared = await server.call_tool(
         "update_status_item",
