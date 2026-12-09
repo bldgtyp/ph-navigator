@@ -1,7 +1,7 @@
 ---
 DATE: 2026-12-09
 TIME: 18:30 EST
-STATUS: Proposed — run sheet for Ed's approval; nothing loaded.
+STATUS: Approved by Ed 2026-12-09 with all recommendations (§4); nothing loaded. Next: §3 work.
 AUTHOR: Claude (with Ed May)
 SCOPE: Phase 5 of the V0 migration: how the 26 remaining projects reach production, in what order, and what has to be built or decided first.
 RELATED: ../PLAN.md §2 and §3 (Phase 5); ../PRD.md §6; ../STATUS.md; phase-03-load-path.md
@@ -89,6 +89,8 @@ remaining projects. It is a production deploy, so it needs its own request.
 
 ### 4.1 Standing answers
 
+**Approved 2026-12-09.**
+
 Apply the pilot's answers to every project as defaults, so a project's
 report asks only what is particular to it:
 
@@ -111,6 +113,10 @@ per assembly, catalog names that miss, and how DHW rows split between
 tanks and heaters.
 
 ### 4.2 Open questions
+
+**Decided 2026-12-09: all four as recommended** (accept and list steel-stud
+differences; local load only for checkpoint projects; Save As "V0 import";
+fix the equipment single-select defect before Wave A).
 
 1. **Steel-stud derating.** 12 projects have steel-stud segments. Accept
    the R-value difference and list it, as for the pilot, or add derating

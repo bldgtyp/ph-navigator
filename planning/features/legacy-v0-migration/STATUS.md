@@ -57,7 +57,10 @@ production (2026-12-09, `bea03971`). **Phase 4: the pilot is accepted in
 production (2026-12-09).** Ed reviewed the draft and saved it into the
 project's "Working" version (not a separate "V0 import" version; cosmetic).
 The loader follow-ups below are fixed and merged into the migration branch
-(#132, 2026-12-09). Next: Phase 5. The project-create
+(#132, 2026-12-09). **Phase 5 run sheet approved 2026-12-09**
+([`phases/phase-05-remaining-projects.md`](phases/phase-05-remaining-projects.md)).
+Next: its §3 work (fix PR, Airtable window builder, equipment single-select
+fix with a production deploy), then Wave A. The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.
