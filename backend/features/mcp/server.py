@@ -127,7 +127,8 @@ _BATCH = {"type": "array", "minItems": 1, "maxItems": 50}
 _CertPrograms = Annotated[
     object,
     WithJsonSchema({"type": "array", "items": {"type": "string", "enum": ["phi", "phius"]}}),
-    Field(description='List of "phi" / "phius"; default empty.'),
+    # Omitted or null means empty at runtime; publish the empty list as the default.
+    Field(description='List of "phi" / "phius"; default empty.', json_schema_extra={"default": []}),
 ]
 _StatusItems = Annotated[
     object,

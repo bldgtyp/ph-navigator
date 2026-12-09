@@ -351,7 +351,11 @@ def test_unexpected_completion_failure_does_not_abort_the_batch(
     [
         ("create_project", {"name": "X", "bt_number": "9100", "cert_programs": ["invalid"]}, "cert_programs.0"),
         ("create_status_items", {"items": ["not an object"]}, "items.0"),
-        ("update_status_item", {"item_id": "00000000-0000-0000-0000-000000000000", "changes": ["x"]}, "changes"),
+        (
+            "update_status_item",
+            {"item_id": "00000000-0000-0000-0000-000000000000", "changes": {"state": "x"}},
+            "changes.state",
+        ),
         ("create_asset_upload_intents", {"items": [{"asset_kind": "nope"}]}, "items.0.asset_kind"),
         ("complete_asset_uploads", {"asset_ids": [5]}, "asset_ids.0"),
         # Wrong container types, one per structured argument.
@@ -418,12 +422,15 @@ async def test_load_path_tools_publish_their_argument_types() -> None:
 
     assert tools["create_project"]["cert_programs"]["type"] == "array"
     assert tools["create_project"]["cert_programs"]["items"] == {"enum": ["phi", "phius"], "type": "string"}
-    for tool in ("create_status_items", "create_asset_upload_intents"):
-        assert tools[tool]["items"]["type"] == "array"
-        assert tools[tool]["items"]["items"]["type"] == "object"
-        assert (tools[tool]["items"]["minItems"], tools[tool]["items"]["maxItems"]) == (1, 50)
-    assert tools["complete_asset_uploads"]["asset_ids"]["type"] == "array"
-    assert tools["complete_asset_uploads"]["asset_ids"]["items"] == {"type": "string"}
+    assert tools["create_project"]["cert_programs"]["default"] == []
+    for tool, arg, element in (
+        ("create_status_items", "items", "object"),
+        ("create_asset_upload_intents", "items", "object"),
+        ("complete_asset_uploads", "asset_ids", "string"),
+    ):
+        assert tools[tool][arg]["type"] == "array"
+        assert tools[tool][arg]["items"] == {"type": element}
+        assert (tools[tool][arg]["minItems"], tools[tool][arg]["maxItems"]) == (1, 50)
     assert tools["update_status_item"]["changes"]["type"] == "object"
 
 

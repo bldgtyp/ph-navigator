@@ -353,8 +353,10 @@ Validation failures on these tools return `validation_error` / `fatal` with
 `changes.state: ...`). The structured arguments (`cert_programs`, `items`,
 `asset_ids`, `changes`) publish their list or object type in the tool's input
 schema, but the server accepts any JSON value for them, so a wrong container
-type returns this envelope rather than a plain-text argument error. Scope is
-checked before the arguments are validated.
+type returns this envelope rather than a plain-text argument error. The one
+exception: `cert_programs` omitted or `null` means an empty list (the published
+default is `[]`). Scope is checked before these structured arguments are
+validated; project and item ids are parsed first.
 
 ### Envelope, Aperture, Assets, Climate, And HBJSON
 
