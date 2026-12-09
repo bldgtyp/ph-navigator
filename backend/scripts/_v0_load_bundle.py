@@ -44,6 +44,7 @@ class AssetEntry:
 @dataclass
 class Bundle:
     directory: Path
+    snapshot_root: Path
     document: dict[str, Any]
     project: dict[str, Any]
     assets: list[AssetEntry]
@@ -90,6 +91,7 @@ def load_bundle(directory: Path, snapshot_root: Path | None = None) -> Bundle:
     ]
     return Bundle(
         directory=directory,
+        snapshot_root=root,
         document=_read(directory, "document.json"),
         project=_read(directory, "project.json"),
         assets=assets,
@@ -104,29 +106,41 @@ def model_files(bundle: Bundle) -> list[dict[str, Any]]:
     return [f for f in bundle.hbjson_files if f.get("load")]
 
 
-def asset_plan(bundle: Bundle) -> list[AssetEntry]:
-    """Files to upload (decision P3-3): those a row or the model slot references, the loaded model and weather file."""
+def _wanted_assets(bundle: Bundle) -> set[str]:
     wanted = set(SYMBOLIC.findall(json.dumps(bundle.document)))
     for entry in model_files(bundle):
         wanted |= {h["symbolic_asset_id"] for h in entry.get("hbjson", [])}
         wanted |= {e["symbolic_asset_id"] for e in entry.get("epw", [])}
-    wanted = {w for w in wanted if w.startswith("asset_sym_")}
-    plan = [a for a in bundle.assets if a.symbolic_id in wanted]
-    missing = wanted - {a.symbolic_id for a in plan}
-    if missing:
-        raise BundleError(f"document references assets absent from the manifest: {sorted(missing)}")
-    return plan
+    return {w for w in wanted if w.startswith("asset_sym_")}
 
 
-def verify_files(plan: list[AssetEntry]) -> list[str]:
-    """Every planned file exists with the manifest's size and hash. Returns one problem per bad file."""
+def missing_references(bundle: Bundle) -> list[str]:
+    """Asset ids the document or the loaded model entry references that the manifest lacks."""
+    return sorted(_wanted_assets(bundle) - {a.symbolic_id for a in bundle.assets})
+
+
+def asset_plan(bundle: Bundle) -> list[AssetEntry]:
+    """Files to upload (decision P3-3): those a row or the model slot references, the loaded model and weather file."""
+    if missing := missing_references(bundle):
+        raise BundleError(f"document references assets absent from the manifest: {missing}")
+    wanted = _wanted_assets(bundle)
+    return [a for a in bundle.assets if a.symbolic_id in wanted]
+
+
+def file_matches(asset: AssetEntry, data: bytes) -> bool:
+    return len(data) == asset.size and hashlib.sha256(data).hexdigest() == asset.sha256
+
+
+def verify_files(assets: list[AssetEntry], root: Path) -> list[str]:
+    """Every manifest file sits inside the snapshot root and matches its size and hash. One problem per bad file."""
     problems: list[str] = []
-    for a in plan:
-        if not a.path.is_file():
+    real_root = root.resolve()
+    for a in assets:
+        if not a.path.resolve().is_relative_to(real_root):
+            problems.append(f"file path leaves the snapshot root: {a.symbolic_id} {a.path}")
+        elif not a.path.is_file():
             problems.append(f"file missing: {a.symbolic_id} {a.path}")
-            continue
-        data = a.path.read_bytes()
-        if len(data) != a.size or hashlib.sha256(data).hexdigest() != a.sha256:
+        elif not file_matches(a, a.path.read_bytes()):
             problems.append(f"file differs from manifest (size or sha256): {a.symbolic_id} {a.path}")
     return problems
 
@@ -249,8 +263,10 @@ __all__ = [
     "builtin_option_keys",
     "custom_option_prefix",
     "expected_document",
+    "file_matches",
     "leftover_symbolic",
     "load_bundle",
+    "missing_references",
     "model_files",
     "remap",
     "row_tables",

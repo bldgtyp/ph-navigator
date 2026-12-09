@@ -1,7 +1,9 @@
 """File upload step of the V0 loader: intent, PUT to the signed URL, completion.
 
-Batches of at most 50 run intent -> PUT -> complete before the next batch, so
-no signed URL waits out its ten-minute life. A same-hash file already in the
+Batches of at most 50 files and ``BATCH_BYTES`` run intent -> PUT -> complete
+before the next batch, so no signed URL waits long into its ten-minute life.
+The bytes sent are the bytes hashed: each file is read once and checked
+against the manifest right before its PUT. A same-hash file already in the
 project is reused only when its upload finished: the server hands back a
 pending or failed row with no URL (server defect, phase 3 spec section 5.3),
 and the same bytes cannot be uploaded to that project while the row exists, so
@@ -13,10 +15,11 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from scripts._v0_load_bundle import AssetEntry
+from scripts._v0_load_bundle import AssetEntry, file_matches
 from scripts._v0_load_client import LoadError, Phn
 
 BATCH = 50
+BATCH_BYTES = 100 * 1024 * 1024  # a batch's PUTs should finish well inside the URLs' ten minutes
 PutBytes = Callable[[str, bytes, str], Awaitable[int]]
 
 
@@ -30,6 +33,22 @@ def intent_item(asset: AssetEntry) -> dict[str, Any]:
     }
 
 
+def batches(plan: list[AssetEntry]) -> list[list[AssetEntry]]:
+    """Consecutive batches of at most ``BATCH`` files and ``BATCH_BYTES`` (a larger file goes alone)."""
+    out: list[list[AssetEntry]] = []
+    current: list[AssetEntry] = []
+    size = 0
+    for asset in plan:
+        if current and (len(current) == BATCH or size + asset.size > BATCH_BYTES):
+            out.append(current)
+            current, size = [], 0
+        current.append(asset)
+        size += asset.size
+    if current:
+        out.append(current)
+    return out
+
+
 def _error(item: dict[str, Any]) -> str:
     err = item.get("error") or {}
     return f"{err.get('code', '?')}: {err.get('message', '')}"
@@ -39,8 +58,7 @@ async def upload_files(phn: Phn, plan: list[AssetEntry], put: PutBytes) -> tuple
     """Upload every planned file. Returns (symbolic id -> asset id, number reused by content hash)."""
     asset_ids: dict[str, str] = {}
     reused = 0
-    for start in range(0, len(plan), BATCH):
-        batch = plan[start : start + BATCH]
+    for batch in batches(plan):
         res = await phn.call(
             "create_asset_upload_intents",
             {"project_id": phn.project_id, "items": [intent_item(a) for a in batch]},
@@ -64,7 +82,11 @@ async def upload_files(phn: Phn, plan: list[AssetEntry], put: PutBytes) -> tuple
                         "(known defect). Remove that asset row or load into a new project."
                     )
                 continue
-            status = await put(item["upload_url"], asset.path.read_bytes(), asset.mime_type)
+            data = asset.path.read_bytes()
+            if not file_matches(asset, data):
+                problems.append(f"{asset.symbolic_id} changed on disk after preflight; not uploaded")
+                continue
+            status = await put(item["upload_url"], data, asset.mime_type)
             if status not in (200, 204):
                 problems.append(f"{asset.symbolic_id} upload PUT returned HTTP {status}")
                 continue
@@ -85,4 +107,4 @@ async def upload_files(phn: Phn, plan: list[AssetEntry], put: PutBytes) -> tuple
     return asset_ids, reused
 
 
-__all__ = ["BATCH", "PutBytes", "intent_item", "upload_files"]
+__all__ = ["BATCH", "BATCH_BYTES", "PutBytes", "batches", "intent_item", "upload_files"]

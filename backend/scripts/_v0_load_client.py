@@ -13,14 +13,17 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
 import httpx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+TOKEN_SHAPE = re.compile(r"[A-Za-z0-9._~+/=-]+")
+TOOL_TIMEOUT = timedelta(minutes=10)  # per tool reply; a dropped stream must not hang the load
 
 
 class LoadError(Exception):
@@ -35,6 +38,24 @@ class Credentials(BaseModel):
     phn_api: str
     token: str
 
+    @field_validator("token")
+    @classmethod
+    def _token_shape(cls, value: str) -> str:
+        # A stray newline or space would reach the HTTP header encoder, whose error text echoes the header.
+        if not TOKEN_SHAPE.fullmatch(value):
+            raise ValueError("token holds characters a bearer token cannot (value not shown)")
+        return value
+
+    @field_validator("phn_api")
+    @classmethod
+    def _api_origin(cls, value: str) -> str:
+        url = urlparse(value)
+        if url.scheme not in ("http", "https") or not url.hostname:
+            raise ValueError("phn_api must be an http(s) origin")
+        if url.scheme == "http" and url.hostname not in LOOPBACK_HOSTS:
+            raise ValueError("phn_api must use https unless it is a loopback address")
+        return value
+
     def __repr__(self) -> str:  # never let a traceback or log line carry the token
         return f"Credentials(phn_api={self.phn_api!r}, token=<redacted>)"
 
@@ -47,7 +68,8 @@ def read_credentials(path: Path) -> Credentials:
     try:
         return Credentials.model_validate_json(path.read_text())
     except ValueError as exc:
-        raise LoadError(f"credential file {path} is not the documented shape (phn_api, token)") from exc
+        reasons = "; ".join(str(e.get("msg")) for e in getattr(exc, "errors", lambda: [])())
+        raise LoadError(f"credential file {path} is not the documented shape (phn_api, token): {reasons}") from None
 
 
 def is_local_api(url: str) -> bool:
@@ -169,9 +191,10 @@ async def open_session(credentials: Credentials) -> AsyncIterator[ToolSession]:
     from mcp.client.streamable_http import streamable_http_client
 
     headers = {"Authorization": f"Bearer {credentials.token}"}
-    async with httpx.AsyncClient(headers=headers, timeout=600) as http:
+    # trust_env=False: no environment proxy may carry the bearer token or reroute a "local" run.
+    async with httpx.AsyncClient(headers=headers, timeout=600, trust_env=False) as http:
         async with streamable_http_client(mcp_url(credentials.phn_api), http_client=http) as streams:
-            async with ClientSession(streams[0], streams[1]) as session:
+            async with ClientSession(streams[0], streams[1], read_timeout_seconds=TOOL_TIMEOUT) as session:
                 await session.initialize()
                 yield session
 

@@ -85,26 +85,37 @@ def split_allowed(diffs: list[Difference]) -> tuple[list[Difference], list[Diffe
     return allowed, [d for d in diffs if not ALLOWED.match(d.path)]
 
 
+def _value_mismatch(want: Any, got: Any, tolerance: float) -> bool:
+    """Null on both sides matches (an incomplete row has no value in either); anything non-finite fails."""
+    if want is None and got is None:
+        return False
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (want, got)):
+        return True
+    return abs(got - want) > tolerance
+
+
+def _check(
+    report_rows: list[dict[str, Any]], key: str, actual: dict[str, float | None], tolerance: float, label: str
+) -> list[dict[str, Any]]:
+    """Mismatches by name. A name missing from either side is a mismatch, whatever its value."""
+    expected = {c["name"]: c.get(key) for c in report_rows}
+    out: list[dict[str, Any]] = []
+    for name in sorted(set(expected) | set(actual)):
+        if name not in expected or name not in actual:
+            out.append({"name": name, f"report_{key}": expected.get(name, ABSENT), label: actual.get(name, ABSENT)})
+        elif _value_mismatch(expected[name], actual[name], tolerance):
+            out.append({"name": name, f"report_{key}": expected[name], label: actual[name]})
+    return out
+
+
 def check_assemblies(report: dict[str, Any], r_by_name: dict[str, float | None]) -> list[dict[str, Any]]:
     """Mismatches between the target's R (construction, no films) and the report's ``new_r_si``."""
-    out: list[dict[str, Any]] = []
-    expected = {c["name"]: c["new_r_si"] for c in report.get("assembly_checks", [])}
-    for name in sorted(set(expected) | set(r_by_name)):
-        want, got = expected.get(name), r_by_name.get(name)
-        if want is None or got is None or abs(got - want) > R_TOLERANCE:
-            out.append({"name": name, "report_new_r_si": want, "target_r": got})
-    return out
+    return _check(report.get("assembly_checks", []), "new_r_si", r_by_name, R_TOLERANCE, "target_r")
 
 
 def check_apertures(report: dict[str, Any], u_by_name: dict[str, float | None]) -> list[dict[str, Any]]:
     """Mismatches between the target's window U-value and the report's ``new_u``."""
-    out: list[dict[str, Any]] = []
-    expected = {c["name"]: c["new_u"] for c in report.get("aperture_checks", [])}
-    for name in sorted(set(expected) | set(u_by_name)):
-        want, got = expected.get(name), u_by_name.get(name)
-        if want is None or got is None or abs(got - want) > U_TOLERANCE:
-            out.append({"name": name, "report_new_u": want, "target_u": got})
-    return out
+    return _check(report.get("aperture_checks", []), "new_u", u_by_name, U_TOLERANCE, "target_u")
 
 
 def table_counts(document: dict[str, Any]) -> dict[str, int]:

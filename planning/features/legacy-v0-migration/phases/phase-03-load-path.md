@@ -114,8 +114,11 @@ Rules:
   mode decided per project (D-4).
 - **Never saves in production.** The owner reviews the draft and saves it
   as a named version. Local runs may save.
-- **A failed run leaves a draft to discard**, and files that the next run
-  reuses by content hash. Nothing else persists.
+- **A failed run leaves its project behind**: the new project with its
+  number, uploaded files, and any model file, weather source and status
+  items already written, plus a draft to discard. The number stays taken,
+  so the next attempt uses a new number (or the leftover project is deleted
+  first). Duplicate-file reuse works only within one project.
 - **Credentials** come from the agent credential file the repository's own
   login command writes. The loader never prints or stores a token.
 
@@ -135,7 +138,8 @@ where the build settles what the spec left open:
 - **Catalog names.** Exact name only; with several exact matches the one
   carrying the bundle's id wins, otherwise the name is reported as
   ambiguous.
-- **Uploads.** Batches of 50 run intent, upload, completion in turn. A
+- **Uploads.** Batches of at most 50 files and 100 MB run intent, upload,
+  completion in turn. A
   same-hash file is reused only when its upload finished; a pending or
   failed one stops the load naming the file (defect 3 in section 5).
 - **Option lists.** Each table's built-in lists come from the server's own
@@ -144,9 +148,17 @@ where the build settles what the spec left open:
   each `linked_record` field definition.
 - **Status items.** An explicit null date is sent; a stamped date is
   cleared if one still appears.
-- **No resume.** A failed run leaves its project; the next attempt takes a
-  new number. Section 3's "files the next run reuses" applies within one
-  project only, because duplicate detection is per project.
+- **No resume.** A failed run leaves its project (see the rule above); the
+  next attempt takes a new number.
+- **Checked before any write.** Besides the spec's three checks, the
+  preflight checks every manifest file (inside the snapshot folder, size
+  and hash), references missing from the manifest, link cycles between
+  tables, and two bundle rows that would merge into one pick. A truncated
+  catalog search resolves a name only when it shows the bundle's own id.
+- **Verification.** Besides the diff, counts and computed values (null on
+  both sides matches; a non-finite value fails), the model file is read
+  once, which runs extraction, and must reach `success`. File bytes are
+  re-hashed right before each upload.
 - **Evidence.** `load_diff.json`, `load_id_maps.json`, `load_checks.json`,
   `load_calls.json`, `load_result.json` and `load.log` are written to
   `--out-dir` (default: the bundle folder).

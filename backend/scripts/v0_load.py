@@ -51,7 +51,7 @@ async def _run(args: argparse.Namespace, log: Log) -> int:
     refuse_save_outside_local(options)
     log(f"bundle {args.bundle}; target {credentials.phn_api}; project number {options.bt_number}")
 
-    async with httpx.AsyncClient(timeout=600) as plain:  # no Authorization header on signed-URL PUTs
+    async with httpx.AsyncClient(timeout=600, trust_env=False) as plain:  # no Authorization header, no proxy
 
         async def put(url: str, data: bytes, content_type: str) -> int:
             return (await plain.put(url, content=data, headers={"Content-Type": content_type})).status_code
@@ -60,7 +60,7 @@ async def _run(args: argparse.Namespace, log: Log) -> int:
             phn = Phn(session)
             try:
                 result = await load(phn, bundle, options, put, log)
-            except (LoadError, ToolError):
+            except Exception:
                 if phn.project_id:
                     log(f"stopped after creating project {phn.project_id}: its draft and files remain to discard")
                 raise
@@ -94,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
         except (LoadError, BundleError, ToolError) as exc:
             log(f"stopped: {exc}")
             return 2
+        except Exception as exc:  # transport and SDK errors: their text can carry headers or signed URLs
+            log(f"stopped: {type(exc).__name__} (details withheld: they can carry credentials or signed URLs)")
+            return 3
 
 
 if __name__ == "__main__":

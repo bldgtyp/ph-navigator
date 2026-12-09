@@ -43,6 +43,7 @@ from scripts._v0_load_files import PutBytes, upload_files
 from scripts._v0_load_preflight import run_preflight
 
 STATUS_FIELDS = ("title", "state", "completion_date", "description", "order_index")
+STATUS_BATCH = 50  # create_status_items limit
 
 
 class PreflightFailed(LoadError):
@@ -69,6 +70,7 @@ class LoadResult:
     counts_equal: bool = False
     computed_mismatches: int = 0
     status_mismatches: int = 0
+    model_problems: list[str] = field(default_factory=list)
     files_uploaded: int = 0
     files_reused: int = 0
     passed: bool = False
@@ -138,7 +140,7 @@ async def load(phn: Phn, bundle: Bundle, options: LoadOptions, put: PutBytes, lo
     await load_apertures(phn, bundle, maps)
 
     await load_row_tables(phn, bundle, maps, log)
-    await load_model_and_weather(phn, bundle, maps, log)
+    result.model_problems = await load_model_and_weather(phn, bundle, maps, log)
     result.status_mismatches = await load_status_items(phn, bundle, log)
 
     await verify(phn, bundle, maps, options, result, log)
@@ -169,10 +171,12 @@ async def load_row_tables(phn: Phn, bundle: Bundle, maps: IdMaps, log: Log) -> N
         log(f"  {table.name}: {len(env['rows'])} rows")
 
 
-async def load_model_and_weather(phn: Phn, bundle: Bundle, maps: IdMaps, log: Log) -> None:
+async def load_model_and_weather(phn: Phn, bundle: Bundle, maps: IdMaps, log: Log) -> list[str]:
+    """Link the model file and read it once, which runs extraction; attach the weather file. Returns model problems."""
+    problems: list[str] = []
     for entry in model_files(bundle):
         for model in entry.get("hbjson", []):
-            res = await phn.call(
+            created = await phn.call(
                 "create_hbjson_file",
                 {
                     "project_id": phn.project_id,
@@ -180,13 +184,22 @@ async def load_model_and_weather(phn: Phn, bundle: Bundle, maps: IdMaps, log: Lo
                     "display_name": entry["display_name"],
                 },
             )
-            log(f"model file {entry['display_name']}: {res.get('extraction_status') if isinstance(res, dict) else ''}")
+            try:
+                await phn.call("list_hbjson_spaces", {"project_id": phn.project_id, "file_id": created["id"]})
+            except ToolError as exc:
+                problems.append(f"model file {entry['display_name']} cannot be read: {exc.code or exc.text[:200]}")
+            files = (await phn.call("list_hbjson_files", {"project_id": phn.project_id})).get("items", [])
+            status = next((f.get("extraction_status") for f in files if f.get("id") == created["id"]), None)
+            if status != "success":
+                problems.append(f"model file {entry['display_name']} extraction status {status!r}")
+            log(f"model file {entry['display_name']}: extraction {status}")
         for weather in entry.get("epw", [])[:1]:
             await phn.call(
                 "attach_weather_source",
                 {"project_id": phn.project_id, "epw_asset_id": maps.assets[weather["symbolic_asset_id"]]},
             )
             log("weather source attached")
+    return problems
 
 
 def status_payload(item: dict[str, Any]) -> dict[str, Any]:
@@ -199,7 +212,9 @@ async def load_status_items(phn: Phn, bundle: Bundle, log: Log) -> int:
     if not bundle.status_items:
         return 0
     items = [status_payload(i) for i in bundle.status_items]
-    await phn.call("create_status_items", {"project_id": phn.project_id, "items": items})
+    for start in range(0, len(items), STATUS_BATCH):
+        batch = items[start : start + STATUS_BATCH]
+        await phn.call("create_status_items", {"project_id": phn.project_id, "items": batch})
     back = (await phn.call("list_status_items", {"project_id": phn.project_id}))["items"]
     want = {i["order_index"]: i for i in items}
     for got in back:
@@ -254,6 +269,7 @@ async def verify(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, r
         and result.counts_equal
         and not result.computed_mismatches
         and not result.status_mismatches
+        and not result.model_problems
     )
     out = options.out_dir
     _write(
@@ -268,11 +284,12 @@ async def verify(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, r
         },
     )
     _write(out / "load_id_maps.json", {"project_id": phn.project_id, "version_id": phn.version_id, **maps.as_json()})
-    _write(out / "load_checks.json", computed)
+    _write(out / "load_checks.json", {**computed, "model_files": {"problems": result.model_problems}})
     _write(out / "load_calls.json", [c.__dict__ for c in phn.calls])
     log(
         f"diff: {len(unexpected)} unexpected, {len(allowed)} allowed; counts equal: {result.counts_equal}; "
-        f"computed mismatches: {result.computed_mismatches}; status mismatches: {result.status_mismatches}"
+        f"computed mismatches: {result.computed_mismatches}; status mismatches: {result.status_mismatches}; "
+        f"model problems: {len(result.model_problems)}"
     )
     for d in unexpected[:20]:
         log(f"  {d.path}: expected {short(d.expected)} got {short(d.actual)}")

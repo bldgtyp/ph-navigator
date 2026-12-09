@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from scripts._v0_load_bundle import Bundle, asset_plan, verify_files
+from scripts._v0_load_bundle import Bundle, BundleError, missing_references, row_tables, verify_files
 from scripts._v0_load_client import Phn
 
 # Bundle table -> (catalog family label, MCP catalog read tool)
@@ -32,16 +32,37 @@ class Preflight:
 def resolve_by_name(
     family: str, name: str, bundle_id: str, hits: list[dict[str, Any]], truncated: bool
 ) -> tuple[str | None, str | None]:
-    """(target id, problem). Exact name only; with several exact hits, the one carrying the bundle's id wins."""
+    """(target id, problem). Exact name only; with several exact hits, the one carrying the bundle's id wins.
+
+    A truncated search is conclusive only when it shows the bundle's own id: a row past the cap
+    could carry that id or make the name ambiguous.
+    """
     exact = [h for h in hits if h.get("name") == name]
-    if len(exact) > 1:
-        exact = [h for h in exact if h.get("id") == bundle_id] or exact
+    own = [h for h in exact if h.get("id") == bundle_id]
+    if own:
+        return own[0]["id"], None
+    if truncated:
+        return None, f"{family}: search for {name!r} was truncated; cannot resolve it safely"
     if len(exact) == 1:
         return exact[0]["id"], None
     if not exact:
-        more = " (search truncated)" if truncated else ""
-        return None, f"{family}: no catalog row named {name!r}{more}"
+        return None, f"{family}: no catalog row named {name!r}"
     return None, f"{family}: {len(exact)} catalog rows named {name!r}, none with the bundle's id"
+
+
+def shared_picks(rows: list[dict[str, Any]], catalog_map: dict[str, str], family: str) -> list[str]:
+    """Distinct bundle rows that resolve to one target catalog row: the server would merge them into one pick."""
+    by_target: dict[str, list[str]] = {}
+    for row in rows:
+        origin = row.get("catalog_origin") or {}
+        target = catalog_map.get(origin.get("catalog_record_id", ""))
+        if target:
+            by_target.setdefault(target, []).append(row["id"])
+    return [
+        f"{family}: rows {sorted(ids)} resolve to one catalog row {target}; a pick would merge them"
+        for target, ids in by_target.items()
+        if len(ids) > 1
+    ]
 
 
 def number_problem(bt_number: str, listing: dict[str, Any]) -> str | None:
@@ -76,8 +97,15 @@ async def run_preflight(phn: Phn, bundle: Bundle, bt_number: str) -> Preflight:
                 result.catalog_map[origin["catalog_record_id"]] = target
             if problem:
                 result.problems.append(problem)
-    result.problems.extend(verify_files(asset_plan(bundle)))
+    for table, family, _ in CATALOG_SOURCES[1:]:
+        result.problems.extend(shared_picks(tables.get(table, []), result.catalog_map, family))
+    result.problems.extend(f"asset referenced but absent from the manifest: {m}" for m in missing_references(bundle))
+    result.problems.extend(verify_files(bundle.assets, bundle.snapshot_root))
+    try:
+        row_tables(bundle.document)
+    except BundleError as exc:
+        result.problems.append(str(exc))
     return result
 
 
-__all__ = ["CATALOG_SOURCES", "Preflight", "number_problem", "resolve_by_name", "run_preflight"]
+__all__ = ["CATALOG_SOURCES", "Preflight", "number_problem", "resolve_by_name", "run_preflight", "shared_picks"]

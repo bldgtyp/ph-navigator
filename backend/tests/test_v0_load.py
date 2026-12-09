@@ -11,7 +11,7 @@ import asyncio
 import copy
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -29,8 +29,8 @@ from scripts._v0_load_bundle import (
     table_options,
     verify_files,
 )
-from scripts._v0_load_client import Credentials, LoadError, Phn, is_local_api
-from scripts._v0_load_diff import deep_diff, split_allowed
+from scripts._v0_load_client import Credentials, LoadError, Phn, is_local_api, read_credentials
+from scripts._v0_load_diff import check_apertures, check_assemblies, deep_diff, split_allowed
 from scripts._v0_load_envelope import MAX_COMMANDS, assembly_batches
 from scripts._v0_load_preflight import resolve_by_name
 from scripts._v0_load_run import LoadOptions, LoadResult, Log, PreflightFailed, load
@@ -281,6 +281,8 @@ class FakeServer:
         self.minted = 0
         self.puts: list[tuple[str, bytes]] = []
         self.listing_hides_taken = False
+        self.model_readable = True
+        self.model_status = ""
 
     async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> _Result:
         args = copy.deepcopy(arguments or {})
@@ -375,6 +377,10 @@ class FakeServer:
         tables = self.body["tables"]
         if name in ("project_materials", "apertures"):
             tables[name] = rows
+        elif name == "assembly_segments":
+            segments = {s["id"]: s for a in tables["assemblies"] for x in a["layers"] for s in x["segments"]}
+            for row in rows:
+                segments[row["id"]].update(row)
         elif name in TARGET_TABLES:
             node = tables
             for part in TARGET_TABLES[name].path:
@@ -417,6 +423,9 @@ class FakeServer:
                 assert asm is not None
                 seg = next(s for x in asm["layers"] for s in x["segments"] if s["id"] == c["segment_id"])
                 seg.update({k: v for k, v in c.items() if k not in ("kind", "assembly_id", "layer_id", "segment_id")})
+            elif kind == "set_assembly_air_barrier":
+                assert asm is not None
+                asm["air_barrier"] = c["air_barrier"]
             elif kind == "remove_project_frame":
                 t["project_frames"] = [f for f in t["project_frames"] if f["id"] != c["project_frame_id"]]
             elif kind == "remove_project_glazing":
@@ -463,8 +472,19 @@ class FakeServer:
             raise AssertionError(f"unexpected aperture command {c['kind']}")
         return {"response": {"draft_etag": "de4"}}
 
-    def t_create_hbjson_file(self, _: dict[str, Any]) -> Any:
-        return {"extraction_status": "pending"}
+    def t_create_hbjson_file(self, args: dict[str, Any]) -> Any:
+        self.model_status = "pending"
+        return {"id": "hbf_1", "asset_id": args["asset_id"], "extraction_status": "pending"}
+
+    def t_list_hbjson_spaces(self, _: dict[str, Any]) -> Any:
+        if self.model_readable:
+            self.model_status = "success"
+            return {"spaces": []}
+        self.model_status = "failed"
+        raise _Refuse("hbjson_extraction_failed")
+
+    def t_list_hbjson_files(self, _: dict[str, Any]) -> Any:
+        return {"items": [{"id": "hbf_1", "extraction_status": self.model_status}]}
 
     def t_attach_weather_source(self, _: dict[str, Any]) -> Any:
         return {}
@@ -638,10 +658,10 @@ def test_resolve_by_name_is_exact_and_prefers_the_bundle_id() -> None:
     assert resolve_by_name("materials", "Mat A", "r2", hits, False) == ("r2", None)
     target, problem = resolve_by_name("materials", "Mat A", "zz", hits, False)
     assert target is None and problem and "2 catalog rows" in problem
-    assert (
-        resolve_by_name("materials", "Mat", "zz", hits, True)[1]
-        == "materials: no catalog row named 'Mat' (search truncated)"
-    )
+    assert resolve_by_name("materials", "Mat", "zz", hits, False)[1] == "materials: no catalog row named 'Mat'"
+    # A truncated search decides only when it shows the bundle's own id.
+    assert resolve_by_name("materials", "Mat A", "r2", hits, True) == ("r2", None)
+    assert resolve_by_name("materials", "Mat A plus", "zz", hits, True)[0] is None
 
 
 def test_remap_replaces_symbolic_and_catalog_ids_and_refuses_an_unmapped_one() -> None:
@@ -724,11 +744,125 @@ def test_asset_plan_and_file_check(bundle_dir: Path) -> None:
     bundle = load_bundle(bundle_dir)
     plan = asset_plan(bundle)
     assert sorted(a.symbolic_id for a in plan) == sorted(FILES)
-    assert verify_files(plan) == []
+    assert verify_files(plan, bundle.snapshot_root) == []
     plan[0].path.unlink()
-    assert len(verify_files(plan)) == 1
+    assert len(verify_files(plan, bundle.snapshot_root)) == 1
+    outside = replace(plan[1], path=bundle.snapshot_root / ".." / ".." / "bundles" / BT / "project.json")
+    assert "leaves the snapshot root" in verify_files([outside], bundle.snapshot_root)[0]
 
 
 def test_credentials_never_render_the_token() -> None:
     creds = Credentials(phn_api=LOCAL, token="secret-token-value")
     assert "secret-token-value" not in repr(creds) and "secret-token-value" not in str(creds)
+
+
+def _edit_bundle(bundle_dir: Path, edit: Any) -> None:
+    path = bundle_dir / "document.json"
+    doc = json.loads(path.read_text())
+    edit(doc)
+    path.write_text(json.dumps(doc))
+
+
+def test_air_barrier_and_segment_photo_evidence_round_trip(bundle_dir: Path, tmp_path: Path) -> None:
+    photo = b"\x89PNG-photo"
+    (tmp_path / "snapshots" / BT / "files" / "asset_sym_photo.bin").write_bytes(photo)
+    manifest = json.loads((bundle_dir / "assets.json").read_text())
+    manifest["assets"].append(_manifest_entry("asset_sym_photo", photo, "site_photo"))
+    (bundle_dir / "assets.json").write_text(json.dumps(manifest))
+
+    def edit(doc: dict[str, Any]) -> None:
+        asm = doc["tables"]["assemblies"][0]
+        asm["air_barrier"] = {"layer_id": "lyr_1", "face": "exterior"}
+        asm["layers"][0]["segments"][0].update(photo_asset_ids=["asset_sym_photo"], photo_status="complete")
+
+    _edit_bundle(bundle_dir, edit)
+    server = FakeServer()
+    result = _run(server, bundle_dir, tmp_path)
+    assert result.passed, json.loads((tmp_path / "out" / "load_diff.json").read_text())["unexpected"]
+    segments = next(a for n, a in server.calls if n == "replace_table" and a["table_name"] == "assembly_segments")
+    assert segments["rows"][0]["photo_asset_ids"][0].startswith("asset_t")
+
+
+def test_two_rows_resolving_to_one_catalog_row_stop_in_preflight(bundle_dir: Path, tmp_path: Path) -> None:
+    def edit(doc: dict[str, Any]) -> None:
+        frames = doc["tables"]["project_frames"]
+        frames.append({**copy.deepcopy(frames[0]), "id": "pfrm_sym_f2"})
+
+    _edit_bundle(bundle_dir, edit)
+    server = FakeServer()
+    with pytest.raises(PreflightFailed) as caught:
+        _run(server, bundle_dir, tmp_path)
+    assert any("pfrm_sym_f2" in p and "merge" in p for p in caught.value.problems)
+    assert not WRITE_TOOLS & set(server.tools())
+
+
+def test_link_cycle_and_missing_manifest_entry_stop_in_preflight(bundle_dir: Path, tmp_path: Path) -> None:
+    def edit(doc: dict[str, Any]) -> None:
+        doc["tables"]["equipment"]["fans"]["field_defs"].append(
+            {"field_key": "cf_room", "field_type": "linked_record", "config": {"target_table_path": ["rooms"]}}
+        )
+        doc["tables"]["equipment"]["fans"]["rows"][0]["datasheet_asset_ids"].append("asset_sym_nowhere")
+
+    _edit_bundle(bundle_dir, edit)
+    server = FakeServer()
+    with pytest.raises(PreflightFailed) as caught:
+        _run(server, bundle_dir, tmp_path)
+    problems = "\n".join(caught.value.problems)
+    assert "link cycle" in problems and "asset_sym_nowhere" in problems
+    assert not WRITE_TOOLS & set(server.tools())
+
+
+def test_unreadable_model_file_fails_verification(bundle_dir: Path, tmp_path: Path) -> None:
+    server = FakeServer()
+    server.model_readable = False
+    result = _run(server, bundle_dir, tmp_path)
+    assert not result.passed
+    assert result.model_problems and "cannot be read" in result.model_problems[0]
+
+
+def test_file_changed_after_preflight_is_not_uploaded(bundle_dir: Path, tmp_path: Path) -> None:
+    server = FakeServer()
+    original = server.t_create_asset_upload_intents
+
+    def swap_then_intend(args: dict[str, Any]) -> Any:
+        (tmp_path / "snapshots" / BT / "files" / "asset_sym_aaa.bin").write_bytes(b"%PDF-z")  # same size
+        return original(args)
+
+    server.t_create_asset_upload_intents = swap_then_intend  # ty: ignore[invalid-assignment]
+    with pytest.raises(LoadError, match="asset_sym_aaa changed on disk"):
+        _run(server, bundle_dir, tmp_path)
+    assert b"%PDF-z" not in [d for _, d in server.puts]
+
+
+def test_status_items_go_in_batches_of_fifty(bundle_dir: Path, tmp_path: Path) -> None:
+    items = [
+        {"title": f"S{i}", "state": "todo", "completion_date": None, "description": None, "order_index": i}
+        for i in range(51)
+    ]
+    (bundle_dir / "status_items.json").write_text(json.dumps(items))
+    server = FakeServer()
+    result = _run(server, bundle_dir, tmp_path)
+    assert [len(a["items"]) for n, a in server.calls if n == "create_status_items"] == [50, 1]
+    assert result.status_mismatches == 0
+
+
+def test_computed_checks_match_nulls_and_reject_non_finite_values() -> None:
+    report = {
+        "assembly_checks": [{"name": "A", "new_r_si": None}],
+        "aperture_checks": [{"name": "W", "new_u": float("nan")}],
+    }
+    assert check_assemblies(report, {"A": None}) == []
+    assert len(check_assemblies(report, {"A": 1.0})) == 1
+    assert len(check_assemblies(report, {})) == 1
+    assert len(check_apertures(report, {"W": 0.8})) == 1
+
+
+def test_credentials_refuse_a_malformed_token_or_a_plain_http_remote_api(tmp_path: Path) -> None:
+    path = tmp_path / "creds.json"
+    path.write_text(json.dumps({"phn_api": LOCAL, "token": "tok-with-newline\n"}))
+    with pytest.raises(LoadError) as caught:
+        read_credentials(path)
+    assert "tok-with-newline" not in str(caught.value)
+    path.write_text(json.dumps({"phn_api": "http://api.example.com", "token": "tok"}))
+    with pytest.raises(LoadError, match="https"):
+        read_credentials(path)
