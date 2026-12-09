@@ -28,7 +28,7 @@ from scripts._v0_load_bundle import (
     table_options,
     weather_files,
 )
-from scripts._v0_load_client import LoadError, Phn, ToolError, body_of, is_local_api
+from scripts._v0_load_client import LoadError, Phn, ToolError, TransportError, body_of, is_local_api
 from scripts._v0_load_diff import (
     ABSENT,
     R_TOLERANCE,
@@ -47,7 +47,8 @@ from scripts._v0_load_preflight import run_preflight
 STATUS_FIELDS = ("title", "state", "completion_date", "description", "order_index")
 STATUS_BATCH = 50  # create_status_items limit
 PROJECT_FIELDS = ("name", "bt_number", "client", "cert_programs", "phius_number", "phius_dropbox_url")
-EVIDENCE_FILES = ("load_result.json", "load_diff.json", "load_id_maps.json", "load_checks.json", "load_calls.json")
+ID_MAPS_FILE = "load_id_maps.json"
+EVIDENCE_FILES = ("load_result.json", "load_diff.json", ID_MAPS_FILE, "load_checks.json", "load_calls.json")
 
 
 class PreflightFailed(LoadError):
@@ -97,9 +98,18 @@ class Log:
             self.stream.flush()
 
 
-def clear_evidence(out_dir: Path) -> None:
+def clear_evidence(out_dir: Path, keep_id_maps: bool = False) -> None:
     for name in EVIDENCE_FILES:
-        (out_dir / name).unlink(missing_ok=True)
+        if not (keep_id_maps and name == ID_MAPS_FILE):
+            (out_dir / name).unlink(missing_ok=True)
+
+
+def save_id_maps(out_dir: Path, phn: Phn, maps: IdMaps, step: str | None = None) -> None:
+    """Write the id maps now, so a run that stops later can be resumed (``--resume``) without rebuilding them."""
+    if step and step not in maps.steps:
+        maps.steps.append(step)
+    data = {"project_id": phn.project_id, "version_id": phn.version_id, "steps": maps.steps, **maps.as_json()}
+    _write(out_dir / ID_MAPS_FILE, data)
 
 
 def refuse_save_outside_local(options: LoadOptions) -> None:
@@ -140,12 +150,14 @@ async def load(phn: Phn, bundle: Bundle, options: LoadOptions, put: PutBytes, lo
     phn.project_id = result.project_id = created["project"]["id"]
     phn.version_id = result.version_id = created["active_version"]["id"]
     log(f"  project {phn.project_id}, version {phn.version_id}")
+    save_id_maps(options.out_dir, phn, maps, "catalog")
     await phn.document()
 
     plan = asset_plan(bundle)
     log(f"upload {len(plan)} files")
     maps.assets, result.files_reused = await upload_files(phn, plan, put)
     result.files_uploaded = len(plan) - result.files_reused
+    save_id_maps(options.out_dir, phn, maps, "assets")
 
     log("project materials and assemblies")
     await load_materials(phn, bundle, maps)
@@ -153,12 +165,17 @@ async def load(phn: Phn, bundle: Bundle, options: LoadOptions, put: PutBytes, lo
     log(f"  {len(bundle.document['tables']['assemblies'])} assemblies in {batches} batch(es)")
 
     log("frames and glazings (picks), window types, cleanup, manufacturer filters")
-    await load_apertures(phn, bundle, maps)
+    await load_apertures(phn, bundle, maps, picked=lambda: save_id_maps(options.out_dir, phn, maps, "picks"))
 
     await load_row_tables(phn, bundle, maps, log)
     result.file_problems = await load_model_and_weather(phn, bundle, maps, log)
     result.status_mismatches = await load_status_items(phn, bundle, log)
+    await finish(phn, bundle, maps, options, result, log)
+    return result
 
+
+async def finish(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, result: LoadResult, log: Log) -> None:
+    """Verify the draft, save it when asked (loopback only), and write the result."""
     await verify(phn, bundle, maps, options, result, log)
     if options.save_as:
         refuse_save_outside_local(options)
@@ -179,7 +196,6 @@ async def load(phn: Phn, bundle: Bundle, options: LoadOptions, put: PutBytes, lo
     else:
         log("stopped at the draft (not saved)")
     _write(options.out_dir / "load_result.json", result.__dict__)
-    return result
 
 
 async def load_row_tables(phn: Phn, bundle: Bundle, maps: IdMaps, log: Log) -> None:
@@ -252,8 +268,7 @@ async def load_status_items(phn: Phn, bundle: Bundle, log: Log) -> int:
     created_ids: list[str] = []
     for start in range(0, len(items), STATUS_BATCH):
         batch = items[start : start + STATUS_BATCH]
-        res = await phn.call("create_status_items", {"project_id": phn.project_id, "items": batch})
-        created_ids.extend(item["id"] for item in res["items"])
+        created_ids.extend(await _create_status_batch(phn, batch, created_ids))
     if len(created_ids) != len(items):
         raise LoadError(f"created {len(created_ids)} status items for {len(items)} sent")
     pairs = dict(zip(created_ids, items, strict=True))  # by created id: tied order_index values stay distinct
@@ -270,6 +285,38 @@ async def load_status_items(phn: Phn, bundle: Bundle, log: Log) -> int:
     )
     log(f"status items: {len(back)} created")
     return int(mismatches)
+
+
+async def _create_status_batch(phn: Phn, batch: list[dict[str, Any]], created_ids: list[str]) -> list[str]:
+    """Create one batch; ids in batch order. Not idempotent: after a transport break, read before sending again."""
+    args = {"project_id": phn.project_id, "items": batch}
+    try:
+        return [item["id"] for item in (await phn.call("create_status_items", args))["items"]]
+    except TransportError as exc:
+        listed = (await phn.call("list_status_items", {"project_id": phn.project_id}))["items"]
+        landed = [row for row in listed if row["id"] not in created_ids]
+        if not landed:
+            return [item["id"] for item in (await phn.call("create_status_items", args))["items"]]
+        if (ids := _match_landed(batch, landed)) is None:
+            raise LoadError(f"{len(landed)} status item(s) of a batch of {len(batch)} landed before {exc}") from None
+        return ids
+
+
+def _match_landed(batch: list[dict[str, Any]], landed: list[dict[str, Any]]) -> list[str] | None:
+    """Pair each sent item with a landed row holding the same fields (identical items are interchangeable)."""
+    if len(landed) != len(batch):
+        return None
+    free = list(landed)
+    ids: list[str] = []
+    for item in batch:
+        # A done item the source leaves undated may come back stamped; load_status_items clears that stamp.
+        keys = [k for k in STATUS_FIELDS if not (k == "completion_date" and item[k] is None)]
+        row = next((r for r in free if all(r.get(k) == item[k] for k in keys)), None)
+        if row is None:
+            return None
+        free.remove(row)
+        ids.append(row["id"])
+    return ids
 
 
 async def verify(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, result: LoadResult, log: Log) -> None:
@@ -348,7 +395,7 @@ async def verify(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, r
             "counts": {"expected": counts_expected, "actual": counts_actual, "equal": result.counts_equal},
         },
     )
-    _write(out / "load_id_maps.json", {"project_id": phn.project_id, "version_id": phn.version_id, **maps.as_json()})
+    save_id_maps(out, phn, maps)
     _write(out / "load_checks.json", {**computed, "model_and_weather": {"problems": result.file_problems}})
     _write(out / "load_calls.json", [c.__dict__ for c in phn.calls])
     log(
@@ -375,7 +422,11 @@ def _write(path: Path, data: Any) -> None:
 
 
 __all__ = [
+    "ID_MAPS_FILE",
     "clear_evidence",
+    "finish",
+    "load_status_items",
+    "save_id_maps",
     "LoadOptions",
     "LoadResult",
     "Log",

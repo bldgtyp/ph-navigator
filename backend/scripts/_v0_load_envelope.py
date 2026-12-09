@@ -8,6 +8,7 @@ replaced with those ids. The temporary type's two default rows are removed.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from features.catalogs.materials.models import MEMBRANE_CATEGORY_ID
@@ -202,8 +203,11 @@ async def load_assemblies(phn: Phn, bundle: Bundle, maps: IdMaps) -> int:
     return len(batches)
 
 
-async def load_apertures(phn: Phn, bundle: Bundle, maps: IdMaps) -> None:
-    """Picks through one temporary window type, then window types, cleanup, evidence and filters."""
+async def load_apertures(phn: Phn, bundle: Bundle, maps: IdMaps, picked: Callable[[], None] | None = None) -> None:
+    """Picks through one temporary window type, then window types, cleanup, evidence and filters.
+
+    ``picked`` runs once the frame and glazing maps are complete (the loader persists them there).
+    """
     tables = bundle.document["tables"]
     frames, glazings = tables["project_frames"], tables["project_glazings"]
     await phn.aperture({"kind": "createApertureType", "proposed_name": TEMP_TYPE_NAME})
@@ -223,8 +227,10 @@ async def load_apertures(phn: Phn, bundle: Bundle, maps: IdMaps) -> None:
             {"kind": "pickGlazing", "aperture_type_id": temp["id"], "element_id": element, "glazing": ref}
         )
     body = body_of(await phn.document())
-    maps.frames.update(_minted(frames, body["tables"]["project_frames"], maps))
-    maps.glazings.update(_minted(glazings, body["tables"]["project_glazings"], maps))
+    maps.frames.update(minted_ids(frames, body["tables"]["project_frames"], maps))
+    maps.glazings.update(minted_ids(glazings, body["tables"]["project_glazings"], maps))
+    if picked:
+        picked()
 
     await phn.replace_table("apertures", remap(tables["apertures"], maps))
     body = body_of(await phn.document())
@@ -258,7 +264,7 @@ async def load_apertures(phn: Phn, bundle: Bundle, maps: IdMaps) -> None:
         await phn.aperture({"kind": "setManufacturerFilters", **tables["manufacturer_filters"]})
 
 
-def _minted(rows: list[dict[str, Any]], current: list[dict[str, Any]], maps: IdMaps) -> dict[str, str]:
+def minted_ids(rows: list[dict[str, Any]], current: list[dict[str, Any]], maps: IdMaps) -> dict[str, str]:
     """Bundle symbolic id -> the id the pick minted, matched by target catalog record id."""
     by_catalog = {(r.get("catalog_origin") or {}).get("catalog_record_id"): r["id"] for r in current}
     out: dict[str, str] = {}
@@ -278,6 +284,7 @@ __all__ = [
     "load_assemblies",
     "load_materials",
     "membrane_materials",
+    "minted_ids",
     "oversized_assemblies",
     "pick_ref",
     "segment_photo_rows",

@@ -10,15 +10,17 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
+import anyio
 import httpx
+from anyio.abc import TaskGroup
 from pydantic import BaseModel, ConfigDict, field_validator
 
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -210,17 +212,174 @@ async def open_session(credentials: Credentials) -> AsyncIterator[ToolSession]:
                 yield session
 
 
+# Tools that only read: a call broken in flight is sent again on a fresh session.
+# Writes are not (a write may have landed); ``load_status_items`` checks its own.
+READ_TOOLS = frozenset(
+    {
+        "calculate_aperture_u_values",
+        "get_document",
+        "get_envelope_assembly_thermal",
+        "get_project",
+        "list_assets",
+        "list_catalog_frame_types",
+        "list_catalog_glazing_types",
+        "list_hbjson_files",
+        "list_project_climate_sources",
+        "list_projects",
+        "list_status_items",
+        "search_catalog_materials",
+    }
+)
+
+
+def leaf_exceptions(exc: BaseException) -> list[BaseException]:
+    """The exceptions inside (nested) exception groups; the exception itself when it is not a group."""
+    if isinstance(exc, BaseExceptionGroup):
+        return [leaf for sub in exc.exceptions for leaf in leaf_exceptions(sub)]
+    return [exc]
+
+
+def class_names(exc: BaseException) -> str:
+    """Leaf class names only: transport and SDK text can carry the bearer token or signed URLs."""
+    return ", ".join(sorted({type(leaf).__name__ for leaf in leaf_exceptions(exc)}))
+
+
+class TransportError(LoadError):
+    """The MCP session broke under a tool call. ``sent`` is False when the request never left the client."""
+
+    def __init__(self, tool: str, failure: BaseException | None, sent: bool) -> None:
+        self.tool = tool
+        self.sent = sent
+        cause = class_names(failure) if failure is not None else "connection closed"
+        when = "with the call in flight; it may have reached the server" if sent else "before the call was sent"
+        super().__init__(f"{tool}: the MCP session broke {when} ({cause})")
+
+
+SessionOpener = Callable[[], AbstractAsyncContextManager[ToolSession]]
+
+
+class ReconnectingSession:
+    """One MCP session held open by its own task, reopened once when it breaks under a call.
+
+    The SDK runs the HTTP transport in a task group: a failed request cancels whatever
+    task holds the session open and surfaces only as an exception group at its exit.
+    Holding the session in a child task keeps that cancellation away from the load; the
+    pending call is raced against the session's death and fails as ``TransportError``.
+    A call is retried once on a fresh session when it was never sent or only reads.
+    """
+
+    def __init__(self, opener: SessionOpener, tg: TaskGroup) -> None:
+        self._opener = opener
+        self._tg = tg
+        self._session: ToolSession | None = None
+        self._failure: BaseException | None = None
+        self._dead = anyio.Event()
+        self._stop = anyio.Event()
+        self.reconnects = 0
+
+    async def connect(self) -> None:
+        self._session, self._failure = None, None
+        self._dead, self._stop = anyio.Event(), anyio.Event()
+        ready = anyio.Event()
+
+        async def hold(dead: anyio.Event, stop: anyio.Event) -> None:
+            try:
+                async with self._opener() as session:
+                    self._session = session
+                    ready.set()
+                    await stop.wait()
+            except anyio.get_cancelled_exc_class():
+                raise
+            except BaseException as exc:  # the transport's group: kept for its class names, never re-raised here
+                self._failure = exc
+            finally:
+                dead.set()
+                ready.set()
+
+        self._tg.start_soon(hold, self._dead, self._stop)
+        await ready.wait()
+        if self._session is None:
+            raise TransportError("initialize", self._failure, sent=False)
+
+    def close(self) -> None:
+        self._stop.set()
+
+    async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
+        try:
+            return await self._attempt(name, arguments)
+        except TransportError as exc:
+            if exc.sent and name not in READ_TOOLS:
+                raise
+            self.close()
+            self.reconnects += 1
+            await self.connect()
+            return await self._attempt(name, arguments)
+
+    async def _attempt(self, name: str, arguments: dict[str, Any] | None) -> Any:
+        session, dead = self._session, self._dead
+        if session is None or dead.is_set():
+            raise TransportError(name, self._failure, sent=False)
+        outcome: dict[str, Any] = {}
+        async with anyio.create_task_group() as race:
+
+            async def call() -> None:
+                try:
+                    outcome["result"] = await session.call_tool(name, arguments)
+                except Exception as exc:  # handed to the caller below, after the race ends
+                    outcome["error"] = exc
+                race.cancel_scope.cancel()
+
+            async def watch() -> None:
+                await dead.wait()
+                race.cancel_scope.cancel()
+
+            race.start_soon(call)
+            race.start_soon(watch)
+        if "result" in outcome:
+            return outcome["result"]
+        error = outcome.get("error")
+        if error is not None and not _is_transport(error):
+            raise error
+        raise TransportError(name, self._failure or error, sent=True)
+
+
+def _is_transport(exc: BaseException) -> bool:
+    from mcp.shared.exceptions import McpError
+    from mcp.types import CONNECTION_CLOSED
+
+    if isinstance(exc, McpError):
+        return exc.error.code == CONNECTION_CLOSED
+    return isinstance(exc, (httpx.TransportError, anyio.ClosedResourceError, anyio.BrokenResourceError))
+
+
+@asynccontextmanager
+async def reconnecting_session(opener: SessionOpener) -> AsyncIterator[ReconnectingSession]:
+    async with anyio.create_task_group() as tg:
+        session = ReconnectingSession(opener, tg)
+        await session.connect()
+        try:
+            yield session
+        finally:
+            session.close()
+
+
 __all__ = [
     "CallRecord",
     "Credentials",
     "LoadError",
     "Phn",
+    "READ_TOOLS",
+    "ReconnectingSession",
     "ToolError",
     "ToolSession",
+    "TransportError",
     "body_of",
+    "class_names",
     "is_local_api",
+    "leaf_exceptions",
     "mcp_url",
     "open_session",
     "read_credentials",
+    "reconnecting_session",
     "redact",
 ]

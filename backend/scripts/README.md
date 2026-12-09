@@ -111,7 +111,7 @@ cd backend
 uv run python -m scripts.v0_snapshot extract --project <number> --stage records|full
 uv run python -m scripts.v0_snapshot report
 uv run python -m scripts.v0_transform build --project <number>
-uv run python -m scripts.v0_load --bundle <bundle dir> --credentials <file> [--bt-number <n>] [--save-as <name>]
+uv run python -m scripts.v0_load --bundle <bundle dir> --credentials <file> [--bt-number <n>] [--save-as <name>] [--resume <project id>]
 ```
 
 - `scripts.v0_snapshot` captures a read-only raw snapshot per project: V0 rows
@@ -134,3 +134,10 @@ uv run python -m scripts.v0_load --bundle <bundle dir> --credentials <file> [--b
   bundle. `--credentials` is an explicit credential file holding a
   user-scoped token with `project:create`; it never defaults to the
   everyday `~/.config/phn/credentials.json`.
+  The id maps are written as each step produces them. A call that breaks at
+  the transport is sent again once on a fresh MCP session when it was never
+  sent or only reads, and status items are listed before they are sent
+  again; any other write broken in flight stops the load. `--resume <project
+  id>` finishes a stopped load: it never creates a project, reuses or
+  rebuilds the id maps, creates status items only when the project has none,
+  and verifies the draft.

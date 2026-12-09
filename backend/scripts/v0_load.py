@@ -19,10 +19,16 @@ Rules (phase 3 spec section 3):
 Run from ``backend/``::
 
     uv run python -m scripts.v0_load --bundle <bundle dir> --credentials <file> \\
-        [--bt-number <new number>] [--out-dir <dir>] [--save-as "<version name>"]
+        [--bt-number <new number>] [--out-dir <dir>] [--save-as "<version name>"] [--resume <project id>]
 
 The diff, id maps, computed-value checks and call log are written to
-``--out-dir`` (default: the bundle directory).
+``--out-dir`` (default: the bundle directory). The id maps are written as each
+step produces them, so a stopped load can be finished with ``--resume``: it
+never creates a project, runs the status-item step only when the project has
+none, and verifies the draft (``scripts/_v0_load_resume.py``).
+
+The MCP session is reopened once when it breaks under a call that was never
+sent or only reads; a write broken in flight stops the load for ``--resume``.
 """
 
 from __future__ import annotations
@@ -35,7 +41,17 @@ from pathlib import Path
 import httpx
 
 from scripts._v0_load_bundle import BundleError, load_bundle
-from scripts._v0_load_client import LoadError, Phn, ToolError, open_session, read_credentials
+from scripts._v0_load_client import (
+    LoadError,
+    Phn,
+    ToolError,
+    class_names,
+    leaf_exceptions,
+    open_session,
+    read_credentials,
+    reconnecting_session,
+)
+from scripts._v0_load_resume import resume
 from scripts._v0_load_run import LoadOptions, Log, PreflightFailed, clear_evidence, load, refuse_save_outside_local
 
 
@@ -56,14 +72,20 @@ async def _run(args: argparse.Namespace, log: Log) -> int:
         async def put(url: str, data: bytes, content_type: str) -> int:
             return (await plain.put(url, content=data, headers={"Content-Type": content_type})).status_code
 
-        async with open_session(credentials) as session:
+        async with reconnecting_session(lambda: open_session(credentials)) as session:
             phn = Phn(session)
-            try:
-                result = await load(phn, bundle, options, put, log)
-            except Exception:
-                if phn.project_id:
-                    log(f"stopped after creating project {phn.project_id}: its draft and files remain to discard")
-                raise
+            if args.resume:
+                result = await resume(phn, bundle, options, args.resume, log)
+            else:
+                try:
+                    result = await load(phn, bundle, options, put, log)
+                except BaseException:
+                    if phn.project_id:
+                        log(
+                            f"stopped after creating project {phn.project_id}: finish it with --resume "
+                            f"{phn.project_id}, or discard its draft and files"
+                        )
+                    raise
     log(f"{'PASS' if result.passed else 'FAIL'}: project {result.project_id}")
     return 0 if result.passed else 1
 
@@ -78,26 +100,35 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--out-dir", type=Path, help="where to write the diff and id maps (default: the bundle)")
     parser.add_argument("--save-as", help="save the draft as this named version (loopback API only)")
+    parser.add_argument("--resume", metavar="PROJECT_ID", help="finish and verify a stopped load of this project")
     args = parser.parse_args(argv)
 
     out_dir: Path = args.out_dir or args.bundle
     out_dir.mkdir(parents=True, exist_ok=True)
-    clear_evidence(out_dir)  # before anything can fail: no earlier run's PASS survives a failed attempt
+    # Before anything can fail: no earlier run's PASS survives a failed attempt. A resume keeps the id maps.
+    clear_evidence(out_dir, keep_id_maps=bool(args.resume))
     with (out_dir / "load.log").open("a") as stream:
         log = Log(stream)
         try:
             return asyncio.run(_run(args, log))
-        except PreflightFailed as exc:
-            log(str(exc))
-            for problem in exc.problems:
-                log(f"  - {problem}")
-            return 2
-        except (LoadError, BundleError, ToolError) as exc:
-            log(f"stopped: {exc}")
-            return 2
-        except Exception as exc:  # transport and SDK errors: their text can carry headers or signed URLs
-            log(f"stopped: {type(exc).__name__} (details withheld: they can carry credentials or signed URLs)")
-            return 3
+        except (Exception, BaseExceptionGroup) as exc:  # the session's task groups wrap what the load raised
+            return _stopped(exc, log)
+
+
+def _stopped(exc: BaseException, log: Log) -> int:
+    """Report a stop by its leaf exceptions: the loader's own errors in full, anything else by class name."""
+    leaves = leaf_exceptions(exc)
+    if preflight := next((e for e in leaves if isinstance(e, PreflightFailed)), None):
+        log(str(preflight))
+        for problem in preflight.problems:
+            log(f"  - {problem}")
+        return 2
+    if known := next((e for e in leaves if isinstance(e, (LoadError, BundleError, ToolError))), None):
+        log(f"stopped: {known}")
+        return 2
+    # Transport and SDK errors: their text can carry headers or signed URLs.
+    log(f"stopped: {class_names(exc)} (details withheld: they can carry credentials or signed URLs)")
+    return 3
 
 
 if __name__ == "__main__":
