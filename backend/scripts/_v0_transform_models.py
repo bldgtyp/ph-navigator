@@ -99,6 +99,10 @@ class SetField(_Strict):
 
 
 class TableOptions(_Strict):
+    """Row rules. Each fills only empty fields, so the first rule listed wins; a project's
+    override rules run before the default map's, and cannot switch a default rule off
+    (replace the whole table map through ``MapOverride.tables`` for that)."""
+
     derive_links: list[DeriveLink] = Field(default_factory=list)
     set_fields: list[SetField] = Field(default_factory=list)
 

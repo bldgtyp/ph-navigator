@@ -683,3 +683,9 @@ def test_an_override_rule_fills_a_field_before_a_conflicting_default_rule() -> N
     mine = SetField(field="model", value="MINE", if_any=["airflow_rate_m3h"])
     override = MapOverride(table_options={"VENTS": TableOptions(set_fields=[mine])})
     assert [r.value for r in merged_table_maps(mapfile, override)[0].options.set_fields] == ["MINE", "DEFAULT"]
+
+
+def test_an_unreadable_current_step_is_warned_about(config: TransformConfig) -> None:
+    _config_table(config, "Step 4")
+    report = build_bundle(config, BT).report
+    assert any("holds «Step 4», not a step number" in w for w in report.warnings)

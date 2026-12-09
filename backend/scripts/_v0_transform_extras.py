@@ -133,6 +133,8 @@ def build_status_and_project(
             value = record.fields.get(cmap.value_column)
             if section == cmap.status_section and key == cmap.current_step_key:
                 current = _step_number(value)
+                if current is None and value not in (None, ""):
+                    report.warn(f"«{name}» {key} holds «{value}», not a step number: every step is left todo.")
             elif (
                 section == cmap.status_section
                 and key.startswith(cmap.step_prefix)
