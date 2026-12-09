@@ -224,20 +224,23 @@ _MutationT = TypeVar("_MutationT", bound=BaseModel)
 _ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 
-def validate_model_or_error(model_cls: type[_ModelT], data: object, message: str, ctx: Context) -> _ModelT:
+def validate_model_or_error(
+    model_cls: type[_ModelT], data: object, message: str, ctx: Context, *, path: str = ""
+) -> _ModelT:
     """Validate ``data`` into ``model_cls`` or raise a fatal ``validation_error``.
 
     Each error carries its field path (``items.0.title: ...``) so a batch
     caller can find the offending entry. Validating from the raw mapping keeps
     ``model_fields_set``, which is how tools tell an omitted field from an
-    explicit null.
+    explicit null. ``path`` names the argument when ``data`` is one whole
+    argument rather than a mapping of them (``changes.title: ...``).
     """
     try:
         return model_cls.model_validate(data)
     except ValidationError as exc:
         errors = []
         for error in exc.errors():
-            loc = ".".join(str(part) for part in error["loc"])
+            loc = ".".join(str(part) for part in ([path] if path else []) + list(error["loc"]))
             errors.append(f"{loc}: {error['msg']}" if loc else str(error["msg"]))
         raise_mcp_error("validation_error", message, "fatal", ctx, {"errors": errors})
 

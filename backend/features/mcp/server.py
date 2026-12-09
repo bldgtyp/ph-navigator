@@ -17,7 +17,7 @@ from typing import Annotated
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.streamable_http import TransportSecuritySettings
-from pydantic import AnyHttpUrl, Field, StrictInt
+from pydantic import AnyHttpUrl, Field, StrictInt, WithJsonSchema
 
 from config import settings
 from features.aperture_hbjson_export.mcp import tool_get_aperture_window_constructions
@@ -119,20 +119,30 @@ from features.projects.models import ProjectDetail, VersionKind
 __all__ = ["build_mcp_server", "mcp"]
 
 # Structured arguments of the load-path tools accept any JSON value at
-# registration, so a malformed value (wrong container or element) reaches the
-# tool's own model and returns the JSON ``validation_error`` envelope with a
-# field path instead of FastMCP's plain-text argument error. The expected
-# shape is published as the parameter description.
-_CertPrograms = Annotated[object, Field(description='List of "phi" / "phius"; default empty.')]
+# runtime, so a malformed value (wrong container or element) reaches the tool's
+# own model and returns the JSON ``validation_error`` envelope with a field path
+# instead of FastMCP's plain-text argument error. ``WithJsonSchema`` still
+# publishes the expected type, so schema-driven clients see the real contract.
+_BATCH = {"type": "array", "minItems": 1, "maxItems": 50}
+_CertPrograms = Annotated[
+    object,
+    WithJsonSchema({"type": "array", "items": {"type": "string", "enum": ["phi", "phius"]}}),
+    # Omitted or null means empty at runtime; publish the empty list as the default.
+    Field(description='List of "phi" / "phius"; default empty.', json_schema_extra={"default": []}),
+]
 _StatusItems = Annotated[
     object,
+    WithJsonSchema({**_BATCH, "items": {"type": "object"}}),
     Field(description="List (1-50) of {title, state?, completion_date?, description?, order_index?}."),
 ]
 _StatusChanges = Annotated[
-    object, Field(description="Object with any of title, state, completion_date, description, order_index.")
+    object,
+    WithJsonSchema({"type": "object"}),
+    Field(description="Object with any of title, state, completion_date, description, order_index."),
 ]
 _UploadIntentItems = Annotated[
     object,
+    WithJsonSchema({**_BATCH, "items": {"type": "object"}}),
     Field(
         description=(
             "List (1-50) of {asset_kind, original_filename, content_type, size_bytes, "
@@ -140,7 +150,11 @@ _UploadIntentItems = Annotated[
         )
     ),
 ]
-_AssetIds = Annotated[object, Field(description="List (1-50) of asset id strings.")]
+_AssetIds = Annotated[
+    object,
+    WithJsonSchema({**_BATCH, "items": {"type": "string"}}),
+    Field(description="List (1-50) of asset id strings."),
+]
 
 
 def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
