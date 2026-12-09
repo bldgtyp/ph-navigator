@@ -1,7 +1,7 @@
 ---
 DATE: 2026-12-02
 TIME: 23:10 EST
-STATUS: In progress — P3-1 and P3-2 accepted by Ed 2026-12-02; PR A implemented on branch (PR #129, not merged); PR B not started.
+STATUS: In progress — P3-1 and P3-2 accepted by Ed 2026-12-02; PR A merged (#129, 2026-12-09); PR B implemented on branch `feat/legacy-v0-loader` (2026-12-09, not merged).
 AUTHOR: Claude (with Ed May)
 SCOPE: Phase 3 of the V0 migration: the spike's findings, the new agent tools the loader needs, the loader, and how the work is split into pull requests.
 RELATED: ../README.md; ../PLAN.md §1.3 and §3; ../STATUS.md; context/mcp.md; context/technical-requirements/llm-mcp-schema.md
@@ -114,10 +114,80 @@ Rules:
   mode decided per project (D-4).
 - **Never saves in production.** The owner reviews the draft and saves it
   as a named version. Local runs may save.
-- **A failed run leaves a draft to discard**, and files that the next run
-  reuses by content hash. Nothing else persists.
+- **A failed run leaves its project behind**: the new project with its
+  number, uploaded files, and any model file, weather source and status
+  items already written, plus a draft to discard. The number stays taken,
+  so the next attempt uses a new number (or the leftover project is deleted
+  first). Duplicate-file reuse works only within one project.
 - **Credentials** come from the agent credential file the repository's own
   login command writes. The loader never prints or stores a token.
+
+### As built (PR B, 2026-12-09)
+
+`backend/scripts/v0_load.py` with private helpers `_v0_load_*.py`. Points
+where the build settles what the spec left open:
+
+- **Credentials.** An explicit `--credentials` file in the documented shape;
+  no default, so the everyday credential is never read. The token needs
+  `project:create`.
+- **Production detection.** Only a loopback API address counts as local;
+  every other address is treated as production, and `--save-as` there is
+  refused before any call.
+- **Number check.** The preflight check reads the projects the token can
+  see; `create_project`'s `bt_number_taken` is the hard guard.
+- **Catalog names.** Exact name only; with several exact matches the one
+  carrying the bundle's id wins, otherwise the name is reported as
+  ambiguous.
+- **Uploads.** Batches of at most 50 files and 100 MB run intent, upload,
+  completion in turn. A
+  same-hash file is reused only when its upload finished; a pending or
+  failed one stops the load naming the file (defect 3 in section 5).
+- **Option lists.** Each table's built-in lists come from the server's own
+  table request model, so a heat-pump leaf gets only the lists it owns.
+- **Table order.** Link targets first, from the declared sibling links and
+  each `linked_record` field definition.
+- **Status items.** An explicit null date is sent; a stamped date is
+  cleared if one still appears.
+- **No resume.** A failed run leaves its project (see the rule above); the
+  next attempt takes a new number.
+- **Checked before any write.** Besides the spec's three checks, the
+  preflight checks every manifest file (inside the snapshot folder, size
+  and hash), references missing from the manifest, link cycles between
+  tables, and two bundle rows that would merge into one pick. A truncated
+  catalog search resolves a name only when it shows the bundle's own id.
+- **Verification.** Besides the diff, counts and computed values (null on
+  both sides matches; an omitted value, a duplicate name or a non-finite
+  value fails), the model file is read once, which runs extraction, and
+  must reach `success`, and the weather source must point at the uploaded
+  file. File bytes are re-hashed right before each upload. Evidence files
+  from an earlier run are deleted when a run starts.
+- **Assemblies.** "One batch" holds while the commands fit the server's
+  cap of 200; a larger envelope goes in several batches of whole
+  assemblies, and one assembly over the cap is a preflight problem. A
+  membrane layer's thickness is set again after its material pick, which
+  snaps it.
+- **Row tables are sent twice.** A replace fills defaults (a room's ceiling
+  height, select defaults) only on rows it adds; the second pass, once every
+  row id exists, keeps the bundle's blanks.
+- **References only.** Symbolic ids are remapped, collected and checked only
+  in id positions (`id`, `*_id`, `*_ids`, an element's `frames`); text that
+  looks like one is left alone.
+- **Saved version re-checked.** After `--save-as`, the saved version is read
+  back and diffed again; the project metadata (client included), one U
+  result per window type, and the model link's asset and name are checked
+  too. R is compared at the tools' six places (2e-6), U at the
+  calculator's four (5e-5). Stored document values compare exactly, with
+  booleans compared by type; tolerances belong only to computed values.
+- **One file per asset id.** A symbolic asset id that names two files in
+  the manifest is a preflight problem.
+- **Uploads.** One intent per file, requested right before its PUT.
+- **One weather file.** Two distinct weather files on the loaded model
+  entry are a preflight problem.
+- **Evidence.** `load_diff.json`, `load_id_maps.json`, `load_checks.json`,
+  `load_calls.json`, `load_result.json` and `load.log` are written to
+  `--out-dir` (default: the bundle folder).
+
+Pilot result: see the packet's verification ledger (2026-12-09).
 
 ## 4. Pull requests
 
@@ -152,8 +222,8 @@ field path, and two sibling tools that name the same parameter differently.
 
 - PR A merged with CI green; the tool inventory check passes.
 - The loader loads the pilot bundle into a fresh local project using agent
-  tools only, with no browser-session route.
+  tools only, with no browser-session route. **Done 2026-12-09** (PR B branch).
 - The read-back diff shows only the allowed differences; computed values
-  equal the bundle's report.
+  equal the bundle's report. **Done 2026-12-09.**
 - Ed has opened the local project and reviewed it against the mapping
   report.
