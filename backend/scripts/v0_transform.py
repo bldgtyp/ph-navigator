@@ -47,9 +47,12 @@ def main(argv: list[str] | None = None) -> int:
     report = bundle.report
     print(f"Bundle written to {config.bundles_dir / args.project} ({len(written)} files).")
     print(f"Document valid: {report.document_valid}; {report.document_bytes:,} bytes.")
+    compared = [c for c in report.aperture_checks if c.v0_u is not None]
+    uncompared = len(report.aperture_checks) - len(compared)
     print(
         f"Assemblies within 0.5%: {sum(not c.flagged for c in report.assembly_checks)}/{len(report.assembly_checks)}; "
-        f"window types within 0.5%: {sum(not c.flagged for c in report.aperture_checks)}/{len(report.aperture_checks)}."
+        f"window types within 0.5%: {sum(not c.flagged for c in compared)}/{len(compared)}"
+        + (f" ({uncompared} with no V0 value)." if uncompared else ".")
     )
     print(f"Decisions for the owner: {len(report.decisions)}; warnings: {len(report.warnings)}.")
     return 0

@@ -155,8 +155,8 @@ def _tables_with_v0_products(doc: ProjectDocumentV1, env: EnvelopeResult, snap: 
     """The document's tables with every frame/glazing carrying V0's own values instead of the catalog's."""
     frames = {f.id: f for f in snap.frame_types}
     glazings = {g.id: g for g in snap.glazing_types}
-    v0_frame = {s["symbolic_id"]: frames.get(s["v0_frame_type_id"]) for s in env.symbolic_frames}
-    v0_glazing = {s["symbolic_id"]: glazings.get(s["v0_glazing_type_id"]) for s in env.symbolic_glazings}
+    v0_frame = {s["symbolic_id"]: frames.get(s.get("v0_frame_type_id", "")) for s in env.symbolic_frames}
+    v0_glazing = {s["symbolic_id"]: glazings.get(s.get("v0_glazing_type_id", "")) for s in env.symbolic_glazings}
     project_frames = [
         f.model_copy(update={"width_mm": v.width_mm, "u_value_w_m2k": v.u_value_w_m2k, "psi_g_w_mk": v.psi_g_w_mk})
         if (v := v0_frame.get(f.id)) is not None
@@ -185,7 +185,9 @@ def check_apertures(doc: ProjectDocumentV1, env: EnvelopeResult, snap: Snapshot,
         if abs_diff and v0_u is not None and abs(with_v0 - v0_u) <= 5e-5:
             explained += 1
         notes = [w.message for w in terms.warnings]
-        if v0 is None:
+        if v0_id is None:
+            notes.append("built from Airtable: V0 holds no value to compare")
+        elif v0 is None:
             notes.append("no V0 value in the snapshot")
         report.aperture_checks.append(
             ApertureCheck(
