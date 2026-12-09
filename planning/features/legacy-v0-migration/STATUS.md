@@ -1,6 +1,6 @@
 ---
-DATE: 2026-12-02
-TIME: 21:30 EST
+DATE: 2026-12-09
+TIME: 16:00 EST
 STATUS: In progress
 AUTHOR: Claude (with Ed May)
 SCOPE: Current state, open decisions and verification ledger for the V0 migration.
@@ -22,8 +22,9 @@ new agent tools and the loader is in
 [`phases/phase-03-load-path.md`](phases/phase-03-load-path.md). No
 load-path code is written.
 
-Twelve of the pilot report's eighteen decisions are applied through the
-pilot's override file; six are open with Ed and none blocks Phase 3.
+All eighteen of the pilot report's decisions are answered. Twelve are
+applied through the pilot's override file; the six answered on 2026-12-09
+(below) are not applied yet.
 
 The backend CI job passed locally before the commit, with the new tests
 under the repository's own test setup. The frontend job, which this work
@@ -32,13 +33,24 @@ version; the pull request's CI run is the check of record.
 
 ## Next step
 
-PR A (the new agent tools) is implemented on branch
-`codex/mcp-load-path-tools` and open as
-[#129](https://github.com/bldgtyp/ph-navigator/pull/129): reviewed twice,
-CI green on the reviewed head, waiting on Ed to merge. Then PR B (the
-loader) on the migration branch, then the local pilot through agent tools
-only. Ed's review of the locally loaded pilot and the six open pilot
-decisions run alongside.
+PR A (the new agent tools,
+[#129](https://github.com/bldgtyp/ph-navigator/pull/129)) is merged to
+`main` as `7769c49f` (2026-12-09). Not deployed. Next: apply the six pilot
+answers below to the override file (decision 5 needs transform support to
+route rows to a different target table), rebuild the bundle, then PR B
+(the loader) on the migration branch, then the local pilot through agent
+tools only.
+
+## Pilot decisions answered 2026-12-09
+
+| # | Question | Answer |
+| --- | --- | --- |
+| P-13 | Exterior condition per assembly | FLOOR - M2, FLOOR - FC3R and WALL - C4b → `ground`; WALL - SI-66 → `unconditioned_space`; the other 17 → `outdoor_air` |
+| P-14 | Project name | The Airtable CONFIG name, not V0's |
+| P-15 | Client | Left empty |
+| P-16 | ERV «ENERGY RECOVERY [%]» | Maps to Moisture Recovery % (it was the WUFI moisture-recovery input) |
+| P-17 | DHW TANKS rows (two heat-pump water heaters, two tankless) | All four go to `hot_water_heaters`; UEF, volts, phase, size and temperature land in built-in fields |
+| P-18 | Thermal-bridge «ARCH-DRAWING» images | Attached to each bridge's datasheet slot |
 
 ## Phase 1 gaps — closed 2026-12-02
 
@@ -60,10 +72,10 @@ decisions run alongside.
 | D-2 | Load path | **Decided 2026-12-02:** Path A, extend the MCP tools (PLAN §1.3) |
 | D-3 | Pilot | **Decided 2026-12-02:** one pilot, the current-template project named in the ledger. The project first proposed is an empty shell in V0 and becomes a Phase 5 special case |
 | D-4 | Projects that already exist in PH-Navigator under the same number | **Decided 2026-12-02:** back up, produce an old-versus-new comparison for each, Ed decides per project. No writes to them until then |
-| D-5 | Data with no target table (PRD §3.3) | Open. Default: leave in Airtable and the snapshot; no new tables in this packet. The pilot adds one such table: a certification RFI tracker with attachments |
+| D-5 | Data with no target table (PRD §3.3) | **Decided 2026-12-09:** the default. It stays in Airtable and the snapshot; this packet adds no tables, the pilot's certification RFI tracker included. Once Airtable is retired the snapshot is the only copy |
 | D-6 | Freeze date for V0 edits, per owner | **Decided 2026-12-02:** V0 is already frozen. Nobody edits or adds data in it; it is still read. V0 rows from the 2026-12-02 dump are final. This says nothing about the Airtable bases, which may still be edited: Airtable records are read again just before each project's transform and load |
-| D-7 | Placeholder / test projects in V0 | Open. Default: mark `not migrating` |
-| D-8 | Old-layout project: frame rows exist but no glazing table | Open. Decide at its Phase 5 checkpoint |
+| D-7 | Placeholder / test projects in V0 | **Decided 2026-12-09:** the one candidate in the ledger is `not migrating`; its snapshot is kept |
+| D-8 | Old-layout project: frame rows exist but no glazing table | **Decided 2026-12-09:** the project used two glazings, one per window manufacturer; add both from their datasheets (paths and values in the ledger). Neither is in the production catalog, and a pick needs a catalog row, so both rows must be added to the catalog before its Phase 5 load |
 | D-9 | Route for reading Airtable directly (schema, unmapped tables, replaced tables, the unlinked base) | **Decided 2026-12-02:** read-only, with access that already exists; no new credential and no secret written to disk. Method in the ledger; the script is private and stays out of the repository |
 | D-10 | When to commit the extractor | **Decided 2026-12-02:** committed with the packet and the transform on a feature branch, on Ed's instruction |
 
@@ -184,3 +196,4 @@ output. Each needs a reproducing test before it is fixed.
 | 2026-12-02 | Custom single-select on equipment tables fails in the target | Reproduced in the spike project on one equipment table, through two write routes | Confirmed; rooms unaffected |
 | 2026-12-02 | PR A, new agent tools | Local `make ci` on the branch head: backend 2,053 passed; frontend one known workstation-only failure, build passes. GitHub CI on the last reviewed head: backend and frontend green | Implemented on branch; PR #129 open |
 | 2026-12-02 | PR A review | One adversarial pass before opening (nine items fixed); two Codex review cycles on the stronger model (two findings, then one; all fixed, every thread answered) | The last fix (`b68e9bd5`, wrong-container argument errors) landed after the second cycle and is unreviewed: it is owed one review pass before this packet is archived |
+| 2026-12-09 | PR A merged | Squash-merged on Ed's instruction; CI green on `b68e9bd5`, merge state clean | `main` at `7769c49f`. `b68e9bd5` merged without review; the review pass is still owed |
