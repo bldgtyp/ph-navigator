@@ -13,10 +13,14 @@ import hashlib
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from pydantic import TypeAdapter
 
+from features.envelope.commands.registry import apply_command
+from features.envelope.models import EnvelopeCommand
+from features.project_document.document import ProjectMaterial
 from features.project_document.templates import empty_project_document
 from features.projects.models import CreateProjectRequest
 from scripts import v0_load
@@ -1041,3 +1045,27 @@ def test_startup_failure_clears_an_earlier_pass(bundle_dir: Path, tmp_path: Path
         ["--bundle", str(bundle_dir), "--credentials", str(tmp_path / "none.json"), "--out-dir", str(out)]
     )
     assert code == 2 and not (out / "load_result.json").exists()
+
+
+def test_membrane_thickness_survives_the_real_command_handlers() -> None:
+    body = empty_project_document(CreateProjectRequest(name="Membrane", bt_number="MEMB"))
+    wrb = ProjectMaterial(id="pmat_wrb", name="WRB", category="membrane", conductivity_w_mk=0.2)
+    body = body.model_copy(
+        update={"tables": body.tables.model_copy(update={"project_materials": [*body.tables.project_materials, wrb]})}
+    )
+    assembly = {
+        "id": "asm_m",
+        "name": "M",
+        "type": "wall",
+        "orientation": "first_layer_outside",
+        "exterior_condition": "outdoor_air",
+        "air_barrier": None,
+        "layers": [
+            {"id": "lyr_m", "order": 0, "thickness_mm": 30.0, "segments": [_seg("seg_m", 0, "pmat_wrb")]},
+        ],
+    }
+    adapter: TypeAdapter[EnvelopeCommand] = TypeAdapter(EnvelopeCommand)
+    for command in assembly_commands(assembly, membrane_materials([wrb.model_dump()])):
+        body = apply_command(cast(Any, None), body, adapter.validate_python(command))
+    layer = next(a for a in body.tables.assemblies if a.id == "asm_m").layers[0]
+    assert layer.thickness_mm == 30.0
