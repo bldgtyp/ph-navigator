@@ -1,7 +1,8 @@
 """File upload step of the V0 loader: intent, PUT to the signed URL, completion.
 
-Batches of at most 50 files and ``BATCH_BYTES`` run intent -> PUT -> complete
-before the next batch, so no signed URL waits long into its ten-minute life.
+Each file's intent is requested right before its PUT, so a signed URL is
+never minted ahead of a slow upload; completion runs per batch of at most
+50 files and ``BATCH_BYTES``.
 The bytes sent are the bytes hashed: each file is read once and checked
 against the manifest right before its PUT. A same-hash file already in the
 project is reused only when its upload finished: the server hands back a
@@ -16,7 +17,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from scripts._v0_load_bundle import AssetEntry, file_matches
-from scripts._v0_load_client import LoadError, Phn
+from scripts._v0_load_client import LoadError, Phn, redact
 
 BATCH = 50
 BATCH_BYTES = 100 * 1024 * 1024  # a batch's PUTs should finish well inside the URLs' ten minutes
@@ -51,7 +52,7 @@ def batches(plan: list[AssetEntry]) -> list[list[AssetEntry]]:
 
 def _error(item: dict[str, Any]) -> str:
     err = item.get("error") or {}
-    return f"{err.get('code', '?')}: {err.get('message', '')}"
+    return redact(f"{err.get('code', '?')}: {err.get('message', '')}")
 
 
 async def upload_files(phn: Phn, plan: list[AssetEntry], put: PutBytes) -> tuple[dict[str, str], int]:
@@ -59,14 +60,13 @@ async def upload_files(phn: Phn, plan: list[AssetEntry], put: PutBytes) -> tuple
     asset_ids: dict[str, str] = {}
     reused = 0
     for batch in batches(plan):
-        res = await phn.call(
-            "create_asset_upload_intents",
-            {"project_id": phn.project_id, "items": [intent_item(a) for a in batch]},
-        )
         problems: list[str] = []
         to_complete: list[tuple[AssetEntry, str]] = []
-        for item in res["items"]:
-            asset = batch[item["index"]]
+        for asset in batch:
+            res = await phn.call(
+                "create_asset_upload_intents", {"project_id": phn.project_id, "items": [intent_item(asset)]}
+            )
+            item = res["items"][0]
             if not item["ok"]:
                 problems.append(f"{asset.symbolic_id} intent refused: {_error(item)}")
                 continue

@@ -125,6 +125,16 @@ def oversized_assemblies(assemblies: list[dict[str, Any]], membranes: set[str]) 
     ]
 
 
+def split_membrane_layers(assemblies: list[dict[str, Any]], membranes: set[str]) -> list[str]:
+    """Layers with several segments and a membrane material: the server keeps membrane layers single-segment."""
+    return [
+        f"assembly {a['id']} layer {layer['id']}: a membrane material on a split layer cannot be written"
+        for a in assemblies
+        for layer in a["layers"]
+        if len(layer["segments"]) > 1 and any(seg.get("project_material_id") in membranes for seg in layer["segments"])
+    ]
+
+
 def assembly_batches(assemblies: list[dict[str, Any]], membranes: set[str] | None = None) -> list[list[dict[str, Any]]]:
     """Whole assemblies packed into batches of at most ``MAX_COMMANDS`` commands.
 
@@ -271,4 +281,5 @@ __all__ = [
     "oversized_assemblies",
     "pick_ref",
     "segment_photo_rows",
+    "split_membrane_layers",
 ]

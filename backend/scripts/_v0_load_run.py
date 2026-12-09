@@ -46,6 +46,7 @@ from scripts._v0_load_preflight import run_preflight
 
 STATUS_FIELDS = ("title", "state", "completion_date", "description", "order_index")
 STATUS_BATCH = 50  # create_status_items limit
+PROJECT_FIELDS = ("name", "bt_number", "client", "cert_programs", "phius_number", "phius_dropbox_url")
 EVIDENCE_FILES = ("load_result.json", "load_diff.json", "load_id_maps.json", "load_checks.json", "load_calls.json")
 
 
@@ -74,6 +75,7 @@ class LoadResult:
     computed_mismatches: int = 0
     status_mismatches: int = 0
     file_problems: list[str] = field(default_factory=list)
+    project_mismatches: int = 0
     files_uploaded: int = 0
     files_reused: int = 0
     passed: bool = False
@@ -95,6 +97,11 @@ class Log:
             self.stream.flush()
 
 
+def clear_evidence(out_dir: Path) -> None:
+    for name in EVIDENCE_FILES:
+        (out_dir / name).unlink(missing_ok=True)
+
+
 def refuse_save_outside_local(options: LoadOptions) -> None:
     if options.save_as and not is_local_api(options.api):
         raise LoadError(f"refusing to save: {options.api} is not a loopback API. A production load ends at the draft.")
@@ -105,8 +112,7 @@ async def load(phn: Phn, bundle: Bundle, options: LoadOptions, put: PutBytes, lo
     options.bt_number = options.bt_number.strip()  # the server stores it trimmed; check and compare the same value
     if not options.bt_number:
         raise LoadError("the project number is empty")
-    for name in EVIDENCE_FILES:  # a failed retry must not leave an earlier run's PASS evidence in place
-        (options.out_dir / name).unlink(missing_ok=True)
+    clear_evidence(options.out_dir)  # a failed retry must not leave an earlier run's PASS evidence in place
     result = LoadResult()
     maps = IdMaps()
 
@@ -159,6 +165,15 @@ async def load(phn: Phn, bundle: Bundle, options: LoadOptions, put: PutBytes, lo
         saved = await phn.call("save_draft_as", {**phn.ids, "name": options.save_as})
         result.saved_version_id = (saved.get("version") or {}).get("id")
         log(f"saved version {options.save_as!r}: {result.saved_version_id}")
+        # Save As saves whatever draft exists at that moment: read the saved version back and diff it again.
+        stored = await phn.call("get_document", {"project_id": phn.project_id, "version_id": result.saved_version_id})
+        expected = expected_document(bundle, maps, options.bt_number)
+        _, unexpected = split_allowed(deep_diff(expected, body_of(stored)))
+        if stored.get("source") != "version" or unexpected:
+            result.passed = False
+            result.notes.append(f"saved version differs from the verified draft: {len(unexpected)} difference(s)")
+            _write(options.out_dir / "load_result.json", result.__dict__)
+            raise LoadError("the saved version differs from the verified draft")
     else:
         log("stopped at the draft (not saved)")
     _write(options.out_dir / "load_result.json", result.__dict__)
@@ -189,25 +204,28 @@ async def load_row_tables(phn: Phn, bundle: Bundle, maps: IdMaps, log: Log) -> N
 async def load_model_and_weather(phn: Phn, bundle: Bundle, maps: IdMaps, log: Log) -> list[str]:
     """Link the model file and read it once (runs extraction); attach and check the weather file. Returns problems."""
     problems: list[str] = []
+    linked: set[str] = set()
     for entry in model_files(bundle):
         for model in entry.get("hbjson", []):
+            asset_id = maps.assets[model["symbolic_asset_id"]]
+            if asset_id in linked:  # the same bytes attached twice: one link (the server refuses a second)
+                continue
+            linked.add(asset_id)
+            name = entry["display_name"]
             created = await phn.call(
-                "create_hbjson_file",
-                {
-                    "project_id": phn.project_id,
-                    "asset_id": maps.assets[model["symbolic_asset_id"]],
-                    "display_name": entry["display_name"],
-                },
+                "create_hbjson_file", {"project_id": phn.project_id, "asset_id": asset_id, "display_name": name}
             )
             try:
                 await phn.call("list_hbjson_spaces", {"project_id": phn.project_id, "file_id": created["id"]})
             except ToolError as exc:
-                problems.append(f"model file {entry['display_name']} cannot be read: {exc.code or exc.text[:200]}")
+                problems.append(f"model file {name} cannot be read: {exc.code or exc.text[:200]}")
             files = (await phn.call("list_hbjson_files", {"project_id": phn.project_id})).get("items", [])
-            status = next((f.get("extraction_status") for f in files if f.get("id") == created["id"]), None)
-            if status != "success":
-                problems.append(f"model file {entry['display_name']} extraction status {status!r}")
-            log(f"model file {entry['display_name']}: extraction {status}")
+            row = next((f for f in files if f.get("id") == created["id"]), {})
+            if row.get("extraction_status") != "success":
+                problems.append(f"model file {name} extraction status {row.get('extraction_status')!r}")
+            if row.get("asset_id") != asset_id or row.get("display_name") != name:
+                problems.append(f"model file {name} is linked as {row.get('display_name')!r} to {row.get('asset_id')}")
+            log(f"model file {name}: extraction {row.get('extraction_status')}")
     for weather in weather_files(bundle):  # preflight allows at most one
         asset_id = maps.assets[weather]
         await phn.call("attach_weather_source", {"project_id": phn.project_id, "epw_asset_id": asset_id})
@@ -272,16 +290,41 @@ async def verify(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, r
         r_by_name.append((assembly["name"], thermal.get("r_construction_m2k_w", ABSENT)))
     u_res = await phn.call("calculate_aperture_u_values", {**phn.ids, "source": "draft"})
     names = {a["id"]: a["name"] for a in expected["tables"]["apertures"]}
+    u_items = _u_items(u_res)
+    returned = Counter(i.get("aperture_type_id") for i in u_items)
+    # One result per window type in the document, and none for an id it does not hold.
+    coverage = [
+        {"aperture_type_id": aid, "results": returned.get(aid, 0)}
+        for aid in sorted(set(names) | {str(k) for k in returned})
+        if returned.get(aid, 0) != 1 or aid not in names
+    ]
     u_by_name = [
-        (names.get(i.get("aperture_type_id", ""), i.get("aperture_type_id", "")), i.get("window_u_value_w_m2k", ABSENT))
-        for i in _u_items(u_res)
+        (names[i["aperture_type_id"]], i.get("window_u_value_w_m2k", ABSENT))
+        for i in u_items
+        if i.get("aperture_type_id") in names
+    ]
+    project = (await phn.call("get_project", {"project_id": phn.project_id}))["project"]
+    meta = {
+        **bundle.project,
+        "bt_number": options.bt_number,
+        "cert_programs": bundle.project.get("cert_programs") or [],
+    }
+    project_mismatches = [
+        {"field": k, "expected": meta.get(k), "actual": project.get(k)}
+        for k in PROJECT_FIELDS
+        if project.get(k) != meta.get(k)
     ]
     computed = {
         "tolerances": {"r_m2k_w": R_TOLERANCE, "u_w_m2k": U_TOLERANCE},
         "assemblies": {"n": len(r_by_name), "mismatches": check_assemblies(bundle.report, r_by_name)},
-        "apertures": {"n": len(u_by_name), "mismatches": check_apertures(bundle.report, u_by_name)},
+        "apertures": {
+            "n": len(u_by_name),
+            "mismatches": check_apertures(bundle.report, u_by_name) + coverage,
+        },
+        "project": {"mismatches": project_mismatches},
     }
     result.computed_mismatches = len(computed["assemblies"]["mismatches"]) + len(computed["apertures"]["mismatches"])
+    result.project_mismatches = len(project_mismatches)
     result.passed = (
         not unexpected
         and not leftover
@@ -289,6 +332,7 @@ async def verify(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, r
         and not result.computed_mismatches
         and not result.status_mismatches
         and not result.file_problems
+        and not result.project_mismatches
     )
     out = options.out_dir
     _write(
@@ -328,4 +372,13 @@ def _write(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=1, default=str))
 
 
-__all__ = ["LoadOptions", "LoadResult", "Log", "PreflightFailed", "ToolError", "load", "refuse_save_outside_local"]
+__all__ = [
+    "clear_evidence",
+    "LoadOptions",
+    "LoadResult",
+    "Log",
+    "PreflightFailed",
+    "ToolError",
+    "load",
+    "refuse_save_outside_local",
+]

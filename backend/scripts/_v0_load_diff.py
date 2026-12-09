@@ -19,8 +19,8 @@ ALLOWED = re.compile(
     r"^doc\.tables\.project_(?:frames|glazings)\[[^\]]+\]\.catalog_origin\.(?:synced_at|catalog_schema_version)$"
 )
 ABSENT = "<absent>"
-R_TOLERANCE = 1e-4  # m2K/W; the report rounds R to six places
-U_TOLERANCE = 5e-4  # W/m2K; the report rounds U to three places
+R_TOLERANCE = 2e-6  # m2K/W; the report and the tool both give R to six places
+U_TOLERANCE = 5e-4  # W/m2K; the report gives U to three places (the tool to four)
 
 
 @dataclass(frozen=True)

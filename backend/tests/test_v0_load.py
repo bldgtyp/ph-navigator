@@ -19,6 +19,7 @@ import pytest
 
 from features.project_document.templates import empty_project_document
 from features.projects.models import CreateProjectRequest
+from scripts import v0_load
 from scripts._v0_load_bundle import (
     BundleError,
     IdMaps,
@@ -26,10 +27,11 @@ from scripts._v0_load_bundle import (
     load_bundle,
     remap,
     row_tables,
+    symbolic_references,
     table_options,
     verify_files,
 )
-from scripts._v0_load_client import Credentials, LoadError, Phn, is_local_api, read_credentials
+from scripts._v0_load_client import Credentials, LoadError, Phn, ToolError, is_local_api, read_credentials
 from scripts._v0_load_diff import ABSENT, check_apertures, check_assemblies, deep_diff, split_allowed
 from scripts._v0_load_envelope import MAX_COMMANDS, assembly_batches, assembly_commands, membrane_materials
 from scripts._v0_load_preflight import resolve_by_name
@@ -282,6 +284,9 @@ class FakeServer:
         self.puts: list[tuple[str, bytes]] = []
         self.listing_hides_taken = False
         self.model_readable = True
+        self.model_row: dict[str, Any] = {}
+        self.project_meta: dict[str, Any] = {}
+        self.saved_body: dict[str, Any] = {}
         self.weather_ref: str | None = None
         self.model_status = ""
 
@@ -318,8 +323,18 @@ class FakeServer:
     def t_list_catalog_glazing_types(self, args: dict[str, Any]) -> Any:
         return self._catalog("glazings", args)
 
-    def t_get_document(self, _: dict[str, Any]) -> Any:
-        return {"version_body_etag": "ve", "draft_etag": "de", "source": "draft", "body": copy.deepcopy(self.body)}
+    def t_get_document(self, args: dict[str, Any]) -> Any:
+        saved = args["version_id"] == "ver_saved"
+        body = self.saved_body if saved else self.body
+        return {
+            "version_body_etag": "ve",
+            "draft_etag": None if saved else "de",
+            "source": "version" if saved else "draft",
+            "body": copy.deepcopy(body),
+        }
+
+    def t_get_project(self, _: dict[str, Any]) -> Any:
+        return {"project": {**self.project_meta}, "active_version": {"id": "ver_1"}, "versions": []}
 
     def t_get_envelope_assembly_thermal(self, _: dict[str, Any]) -> Any:
         return {"r_construction_m2k_w": self.r_value}
@@ -339,6 +354,7 @@ class FakeServer:
         if args["bt_number"] in self.taken:
             raise _Refuse("bt_number_taken")
         self.body["project"]["bt_number"] = args["bt_number"]
+        self.project_meta = {k: v for k, v in args.items()}
         return {"project": {"id": "proj_1"}, "active_version": {"id": "ver_1"}, "versions": []}
 
     def t_create_asset_upload_intents(self, args: dict[str, Any]) -> Any:
@@ -475,7 +491,8 @@ class FakeServer:
 
     def t_create_hbjson_file(self, args: dict[str, Any]) -> Any:
         self.model_status = "pending"
-        return {"id": "hbf_1", "asset_id": args["asset_id"], "extraction_status": "pending"}
+        self.model_row = {"id": "hbf_1", "asset_id": args["asset_id"], "display_name": args["display_name"]}
+        return {**self.model_row, "extraction_status": "pending"}
 
     def t_list_hbjson_spaces(self, _: dict[str, Any]) -> Any:
         if self.model_readable:
@@ -485,7 +502,7 @@ class FakeServer:
         raise _Refuse("hbjson_extraction_failed")
 
     def t_list_hbjson_files(self, _: dict[str, Any]) -> Any:
-        return {"items": [{"id": "hbf_1", "extraction_status": self.model_status}]}
+        return {"items": [{**self.model_row, "extraction_status": self.model_status}]}
 
     def t_attach_weather_source(self, args: dict[str, Any]) -> Any:
         self.weather_ref = args["epw_asset_id"]
@@ -510,6 +527,7 @@ class FakeServer:
         return row
 
     def t_save_draft_as(self, args: dict[str, Any]) -> Any:
+        self.saved_body = copy.deepcopy(self.body)
         return {"version": {"id": "ver_saved", "name": args["name"]}}
 
 
@@ -676,14 +694,14 @@ def test_remap_replaces_symbolic_and_catalog_ids_and_refuses_an_unmapped_one() -
     value = {
         "catalog_origin": {"catalog_record_id": "recA"},
         "name": "recA",
-        "frames": ["pfrm_sym_x"],
-        "ids": ["asset_sym_a"],
+        "frames": {"top": "pfrm_sym_x"},
+        "photo_asset_ids": ["asset_sym_a"],
     }
     assert remap(value, maps) == {
         "catalog_origin": {"catalog_record_id": "recB"},
         "name": "recA",
-        "frames": ["pfrm_1"],
-        "ids": ["asset_1"],
+        "frames": {"top": "pfrm_1"},
+        "photo_asset_ids": ["asset_1"],
     }
     with pytest.raises(BundleError, match="pglz_sym_y"):
         remap({"glazing_id": "pglz_sym_y"}, maps)
@@ -961,3 +979,65 @@ def test_api_origin_must_be_bare(tmp_path: Path) -> None:
         with pytest.raises(LoadError) as caught:
             read_credentials(path)
         assert "pw" not in str(caught.value) and "secret" not in str(caught.value)
+
+
+def test_text_that_looks_like_a_symbolic_id_is_left_alone() -> None:
+    maps = IdMaps(assets={"asset_sym_a": "asset_1"})
+    value = {"notes": "asset_sym_a", "datasheet_asset_ids": ["asset_sym_a"], "frames": {"top": "asset_sym_a"}}
+    assert remap(value, maps) == {
+        "notes": "asset_sym_a",
+        "datasheet_asset_ids": ["asset_1"],
+        "frames": {"top": "asset_1"},
+    }
+    assert symbolic_references({"notes": "pglz_sym_zz"}) == []
+
+
+def test_split_membrane_layer_stops_in_preflight(bundle_dir: Path, tmp_path: Path) -> None:
+    _edit_bundle(bundle_dir, lambda doc: doc["tables"]["project_materials"][0].update(category="membrane"))
+    with pytest.raises(PreflightFailed) as caught:
+        _run(FakeServer(), bundle_dir, tmp_path)
+    assert any("lyr_2" in p and "membrane" in p for p in caught.value.problems)
+
+
+def test_saved_version_is_diffed_again(bundle_dir: Path, tmp_path: Path) -> None:
+    server = FakeServer()
+    original = server.t_save_draft_as
+
+    def save_something_else(args: dict[str, Any]) -> Any:
+        out = original(args)
+        server.saved_body["tables"]["assemblies"] = []
+        return out
+
+    server.t_save_draft_as = save_something_else  # ty: ignore[invalid-assignment]
+    with pytest.raises(LoadError, match="saved version differs"):
+        _run(server, bundle_dir, tmp_path, save_as="V0 import")
+
+
+def test_missing_u_result_wrong_model_asset_and_client_fail_verification(bundle_dir: Path, tmp_path: Path) -> None:
+    server = FakeServer()
+    server.t_calculate_aperture_u_values = lambda _: {"results": []}  # ty: ignore[invalid-assignment]
+    original = server.t_list_hbjson_files
+    server.t_list_hbjson_files = lambda a: {"items": [{**original(a)["items"][0], "asset_id": "asset_other"}]}  # ty: ignore[invalid-assignment]
+    original_project = server.t_get_project
+    server.t_get_project = lambda a: {**original_project(a), "project": {**server.project_meta, "client": "Someone"}}  # ty: ignore[invalid-assignment]
+    result = _run(server, bundle_dir, tmp_path)
+    checks = json.loads((tmp_path / "out" / "load_checks.json").read_text())
+    assert not result.passed
+    assert {"aperture_type_id": "apt_1", "results": 0} in checks["apertures"]["mismatches"]
+    assert any("asset_other" in p for p in result.file_problems)
+    assert checks["project"]["mismatches"] == [{"field": "client", "expected": None, "actual": "Someone"}]
+
+
+def test_tool_errors_are_redacted() -> None:
+    err = ToolError("x", 'failed: Bearer tok123 at "https://store/b/k?X-Amz-Signature=sig"')
+    assert "tok123" not in str(err) and "sig" not in str(err)
+
+
+def test_startup_failure_clears_an_earlier_pass(bundle_dir: Path, tmp_path: Path) -> None:
+    out = tmp_path / "evidence"
+    out.mkdir()
+    (out / "load_result.json").write_text('{"passed": true}')
+    code = v0_load.main(
+        ["--bundle", str(bundle_dir), "--credentials", str(tmp_path / "none.json"), "--out-dir", str(out)]
+    )
+    assert code == 2 and not (out / "load_result.json").exists()

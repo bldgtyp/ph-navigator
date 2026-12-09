@@ -83,9 +83,18 @@ def mcp_url(api: str) -> str:
     return api.rstrip("/") + "/mcp/"
 
 
+_SECRETS = re.compile(r"(?i)(bearer\s+)[^\s\"']+|(https?://[^\s\"'?]+)\?[^\s\"']*")
+
+
+def redact(text: str) -> str:
+    """Drop bearer values and URL query strings (signed-URL signatures) from server text before it is shown."""
+    return _SECRETS.sub(lambda m: f"{m.group(1)}<redacted>" if m.group(1) else f"{m.group(2)}?<redacted>", text)
+
+
 class ToolError(Exception):
     def __init__(self, tool: str, text: str) -> None:
         self.tool = tool
+        text = redact(text)
         self.text = text
         match = re.search(r"\{.*\}", text, re.S)
         try:
@@ -213,4 +222,5 @@ __all__ = [
     "mcp_url",
     "open_session",
     "read_credentials",
+    "redact",
 ]

@@ -169,6 +169,15 @@ where the build settles what the spec left open:
 - **Row tables are sent twice.** A replace fills defaults (a room's ceiling
   height, select defaults) only on rows it adds; the second pass, once every
   row id exists, keeps the bundle's blanks.
+- **References only.** Symbolic ids are remapped, collected and checked only
+  in id positions (`id`, `*_id`, `*_ids`, an element's `frames`); text that
+  looks like one is left alone.
+- **Saved version re-checked.** After `--save-as`, the saved version is read
+  back and diffed again; the project metadata (client included), one U
+  result per window type, and the model link's asset and name are checked
+  too. R is compared at the tools' six places (2e-6), U at the report's
+  three (5e-4).
+- **Uploads.** One intent per file, requested right before its PUT.
 - **One weather file.** Two distinct weather files on the loaded model
   entry are a preflight problem.
 - **Evidence.** `load_diff.json`, `load_id_maps.json`, `load_checks.json`,

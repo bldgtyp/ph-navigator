@@ -110,7 +110,7 @@ def model_files(bundle: Bundle) -> list[dict[str, Any]]:
 
 
 def _wanted_assets(bundle: Bundle) -> set[str]:
-    wanted = set(SYMBOLIC.findall(json.dumps(bundle.document)))
+    wanted = set(symbolic_references(bundle.document))
     for entry in model_files(bundle):
         wanted |= {h["symbolic_asset_id"] for h in entry.get("hbjson", [])}
         wanted |= {e["symbolic_asset_id"] for e in entry.get("epw", [])}
@@ -243,25 +243,48 @@ def table_options(table: TargetTable, doc_options: dict[str, Any], bundle_option
     return out
 
 
-def remap(value: Any, maps: IdMaps) -> Any:
-    """Replace symbolic and catalog ids. A symbolic id with no target id is an error, never dropped."""
-    lookup = {**maps.frames, **maps.glazings, **maps.assets}
+def _is_reference(key: str | None, parent: str | None) -> bool:
+    """Id-bearing positions: ``id``, ``*_id``, ``*_ids`` and the per-side values of an element's ``frames``."""
+    return key is not None and (key == "id" or key.endswith(("_id", "_ids")) or parent == "frames")
 
-    def walk(node: Any, key: str | None) -> Any:
-        if isinstance(node, dict):
-            return {k: walk(v, k) for k, v in node.items()}
-        if isinstance(node, list):
-            return [walk(v, key) for v in node]
-        if isinstance(node, str):
-            if key == "catalog_record_id":
-                return maps.catalog.get(node, node)
-            if SYMBOLIC.fullmatch(node):
-                if node not in lookup:
-                    raise BundleError(f"no target id for {node}")
-                return lookup[node]
+
+def _walk(node: Any, fn: Any, key: str | None = None, parent: str | None = None) -> Any:
+    if isinstance(node, dict):
+        return {k: _walk(v, fn, k, key) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_walk(v, fn, key, parent) for v in node]
+    return fn(node, key, parent)
+
+
+def symbolic_references(value: Any) -> list[str]:
+    """Symbolic ids in reference positions only; text that merely looks like one is left alone."""
+    found: list[str] = []
+
+    def visit(node: Any, key: str | None, parent: str | None) -> Any:
+        if isinstance(node, str) and _is_reference(key, parent) and SYMBOLIC.fullmatch(node):
+            found.append(node)
         return node
 
-    return walk(value, None)
+    _walk(value, visit)
+    return found
+
+
+def remap(value: Any, maps: IdMaps) -> Any:
+    """Replace symbolic ids in reference positions and catalog record ids. An unmapped symbolic id is an error."""
+    lookup = {**maps.frames, **maps.glazings, **maps.assets}
+
+    def swap(node: Any, key: str | None, parent: str | None) -> Any:
+        if not isinstance(node, str):
+            return node
+        if key == "catalog_record_id":
+            return maps.catalog.get(node, node)
+        if _is_reference(key, parent) and SYMBOLIC.fullmatch(node):
+            if node not in lookup:
+                raise BundleError(f"no target id for {node}")
+            return lookup[node]
+        return node
+
+    return _walk(value, swap)
 
 
 def expected_document(bundle: Bundle, maps: IdMaps, bt_number: str) -> dict[str, Any]:
@@ -272,7 +295,7 @@ def expected_document(bundle: Bundle, maps: IdMaps, bt_number: str) -> dict[str,
 
 
 def leftover_symbolic(value: Any) -> list[str]:
-    return sorted(set(SYMBOLIC.findall(json.dumps(value))))
+    return sorted(set(symbolic_references(value)))
 
 
 __all__ = [
@@ -291,6 +314,7 @@ __all__ = [
     "model_files",
     "remap",
     "row_tables",
+    "symbolic_references",
     "table_envelope",
     "table_options",
     "verify_files",

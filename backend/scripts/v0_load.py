@@ -36,7 +36,7 @@ import httpx
 
 from scripts._v0_load_bundle import BundleError, load_bundle
 from scripts._v0_load_client import LoadError, Phn, ToolError, open_session, read_credentials
-from scripts._v0_load_run import LoadOptions, Log, PreflightFailed, load, refuse_save_outside_local
+from scripts._v0_load_run import LoadOptions, Log, PreflightFailed, clear_evidence, load, refuse_save_outside_local
 
 
 async def _run(args: argparse.Namespace, log: Log) -> int:
@@ -82,6 +82,7 @@ def main(argv: list[str] | None = None) -> int:
 
     out_dir: Path = args.out_dir or args.bundle
     out_dir.mkdir(parents=True, exist_ok=True)
+    clear_evidence(out_dir)  # before anything can fail: no earlier run's PASS survives a failed attempt
     with (out_dir / "load.log").open("a") as stream:
         log = Log(stream)
         try:
