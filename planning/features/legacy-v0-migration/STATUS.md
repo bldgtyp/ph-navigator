@@ -39,8 +39,10 @@ PR A (the new agent tools,
 `main` as `7769c49f` (2026-12-09). Not deployed. The six answers below are
 applied and the bundle rebuilt (2026-12-09).
 
-**PR B (the loader) is implemented on branch `feat/legacy-v0-loader`**
-(2026-12-09; pull request against the migration branch, not merged).
+**PR B (the loader,
+[#130](https://github.com/bldgtyp/ph-navigator/pull/130)) is merged into
+the migration branch** as `175961b5` (2026-12-09); the migration branch
+itself is not merged to `main`.
 `backend/scripts/v0_load.py` loads a bundle through agent tools only. The
 pilot loaded into a fresh local dev project, read back with no unexpected
 difference, and is saved there as the named version "V0 import"; project
