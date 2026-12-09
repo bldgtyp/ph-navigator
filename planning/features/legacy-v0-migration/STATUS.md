@@ -56,7 +56,8 @@ complete apart from that fix. The fix,
 production (2026-12-09, `bea03971`). **Phase 4: the pilot is accepted in
 production (2026-12-09).** Ed reviewed the draft and saved it into the
 project's "Working" version (not a separate "V0 import" version; cosmetic).
-Next, before Phase 5: fix the loader follow-ups below. The project-create
+The loader follow-ups below are fixed and merged into the migration branch
+(#132, 2026-12-09). Next: Phase 5. The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.

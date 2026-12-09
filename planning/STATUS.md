@@ -13,7 +13,7 @@ GitHub issue (`bldgtyp/ph-navigator`).
 | Item | Kind | State | Issue | Pointer |
 | --- | --- | --- | --- | --- |
 | Window Thermal Comfort Check | Feature | **Scoped** — PRD drafted 2026-08-18, no code; blocked on the per-type vs per-instance design question | [#72](https://github.com/bldgtyp/ph-navigator/issues/72) | [`features/window-thermal-comfort-check/`](features/window-thermal-comfort-check/STATUS.md) |
-| Legacy V0 Migration and Retirement | Feature | **In progress** — Phases 1–2 on a feature branch, not merged; Phase 3: agent tools merged to main (#129, not deployed), loader merged into the feature branch (#130), pilot loaded locally; Phase 4 done: pilot accepted in production 2026-12-09; loader fixes next, then Phase 5 | [#128](https://github.com/bldgtyp/ph-navigator/issues/128) | [`features/legacy-v0-migration/`](features/legacy-v0-migration/STATUS.md) |
+| Legacy V0 Migration and Retirement | Feature | **In progress** — Phases 1–2 on a feature branch, not merged; Phase 3: agent tools merged to main (#129, not deployed), loader merged into the feature branch (#130), pilot loaded locally; Phase 4 done: pilot accepted in production 2026-12-09; loader fixes merged (#132); Phase 5 next | [#128](https://github.com/bldgtyp/ph-navigator/issues/128) | [`features/legacy-v0-migration/`](features/legacy-v0-migration/STATUS.md) |
 | Apertures Catalog-Drift UX Parity | Refactor | **Scoped** — deferred, not started | [#74](https://github.com/bldgtyp/ph-navigator/issues/74) | [`refactor/aperture-catalog-drift-ux-parity/`](refactor/aperture-catalog-drift-ux-parity/STATUS.md) |
 
 ## Deferred — v1.1 candidates ([milestone v1.1](https://github.com/bldgtyp/ph-navigator/milestone/1))
