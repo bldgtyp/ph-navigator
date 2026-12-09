@@ -411,9 +411,19 @@ def test_custom_single_select_value_validates_against_table_path_option_list(
         ),
     )
     assert added.status_code == 200, added.text
+    option_key = f"{table_path_option_namespace(get_table_contract(case.table_key).table_path)}.cf_qa"
+    assert [option["id"] for option in added.json()["single_select_options"][option_key]] == ["opt_qa_basis"]
 
     payload = case.payload_factory()
     payload["field_defs"] = added.json()["field_defs"]
+    payload[case.payload_key][0]["custom_values"]["cf_qa"] = "opt_qa_unknown"
+    rejected = client.put(
+        draft_table_url(project_id, version_id, case.table_key),
+        headers=mutation_headers(added.json()),
+        json=payload,
+    )
+    assert rejected.status_code == 422, rejected.text
+
     payload[case.payload_key][0]["custom_values"]["cf_qa"] = "opt_qa_basis"
     write = client.put(
         draft_table_url(project_id, version_id, case.table_key),
@@ -423,6 +433,7 @@ def test_custom_single_select_value_validates_against_table_path_option_list(
 
     assert write.status_code == 200, write.text
     assert write.json()[case.payload_key][0]["custom_values"]["cf_qa"] == "opt_qa_basis"
+    assert option_key in write.json()["single_select_options"]
 
 
 def test_built_in_converted_to_single_select_validates_on_nested_table(clean_document_tables: None) -> None:
