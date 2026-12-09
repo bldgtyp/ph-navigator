@@ -101,8 +101,12 @@ async def assets_by_hash(phn: Phn, bundle: Bundle) -> dict[str, str]:
     listed = (await phn.call("list_assets", {"project_id": phn.project_id}))["assets"]
     by_hash: dict[str, list[str]] = {}
     for row in listed:
-        if row.get("upload_status") == "uploaded":
-            by_hash.setdefault(str(row["content_hash_sha256"]).lower(), []).append(row["id"])
+        if row.get("upload_status") != "uploaded":
+            continue
+        # A HEIC photo is stored as JPEG after upload: its bundle hash is kept as the original's.
+        original = (row.get("metadata") or {}).get("converted_from_content_hash_sha256")
+        for sha in {str(h).lower() for h in (row["content_hash_sha256"], original) if h}:
+            by_hash.setdefault(sha, []).append(row["id"])
     out: dict[str, str] = {}
     problems: list[str] = []
     for asset in asset_plan(bundle):

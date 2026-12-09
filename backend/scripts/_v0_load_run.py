@@ -303,20 +303,27 @@ async def _create_status_batch(phn: Phn, batch: list[dict[str, Any]], created_id
 
 
 def _match_landed(batch: list[dict[str, Any]], landed: list[dict[str, Any]]) -> list[str] | None:
-    """Pair each sent item with a landed row holding the same fields (identical items are interchangeable)."""
+    """Pair each sent item with a landed row holding the same fields (identical items are interchangeable).
+
+    Exact matches pair first. Only then may a done item the source leaves undated take a row the server
+    stamped with a date (``load_status_items`` clears that stamp), so a stamp never steals a dated row.
+    """
     if len(landed) != len(batch):
         return None
     free = list(landed)
-    ids: list[str] = []
-    for item in batch:
-        # A done item the source leaves undated may come back stamped; load_status_items clears that stamp.
-        keys = [k for k in STATUS_FIELDS if not (k == "completion_date" and item[k] is None)]
-        row = next((r for r in free if all(r.get(k) == item[k] for k in keys)), None)
-        if row is None:
-            return None
-        free.remove(row)
-        ids.append(row["id"])
-    return ids
+    ids: list[str | None] = [None] * len(batch)
+    relaxed = [k for k in STATUS_FIELDS if k != "completion_date"]
+    for exact in (True, False):
+        for i, item in enumerate(batch):
+            if ids[i] is not None:
+                continue
+            if not exact and not (item["state"] == "done" and item["completion_date"] is None):
+                return None
+            keys = STATUS_FIELDS if exact else relaxed
+            if row := next((r for r in free if all(r.get(k) == item[k] for k in keys)), None):
+                free.remove(row)
+                ids[i] = row["id"]
+    return [i for i in ids if i is not None] if all(ids) else None
 
 
 async def verify(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, result: LoadResult, log: Log) -> None:

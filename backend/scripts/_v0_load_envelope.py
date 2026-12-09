@@ -266,11 +266,13 @@ async def load_apertures(phn: Phn, bundle: Bundle, maps: IdMaps, picked: Callabl
 
 def minted_ids(rows: list[dict[str, Any]], current: list[dict[str, Any]], maps: IdMaps) -> dict[str, str]:
     """Bundle symbolic id -> the id the pick minted, matched by target catalog record id."""
-    by_catalog = {(r.get("catalog_origin") or {}).get("catalog_record_id"): r["id"] for r in current}
+    by_catalog = {
+        record: r["id"] for r in current if (record := (r.get("catalog_origin") or {}).get("catalog_record_id"))
+    }
     out: dict[str, str] = {}
     for row in rows:
         catalog_id = maps.catalog.get(row["catalog_origin"]["catalog_record_id"])
-        if catalog_id not in by_catalog:
+        if not catalog_id or catalog_id not in by_catalog:
             raise LoadError(f"pick of {row['name']!r} left no project row")
         out[row["id"]] = by_catalog[catalog_id]
     return out

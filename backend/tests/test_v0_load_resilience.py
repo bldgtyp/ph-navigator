@@ -20,10 +20,11 @@ import httpx
 import pytest
 
 from scripts import v0_load
-from scripts._v0_load_bundle import load_bundle
+from scripts._v0_load_bundle import IdMaps, load_bundle
 from scripts._v0_load_client import LoadError, Phn, ReconnectingSession, TransportError, reconnecting_session
+from scripts._v0_load_envelope import minted_ids
 from scripts._v0_load_resume import resume
-from scripts._v0_load_run import LoadOptions, LoadResult, Log, load
+from scripts._v0_load_run import LoadOptions, LoadResult, Log, _match_landed, load
 from tests import test_v0_load
 from tests.test_v0_load import FILES, LOCAL, NEW_BT, FakeServer, _Result
 
@@ -219,10 +220,11 @@ def test_a_read_broken_in_flight_is_retried_on_a_fresh_session(bundle_dir: Path,
 
 def test_a_session_that_died_idle_is_reopened_before_the_next_write(bundle_dir: Path, tmp_path: Path) -> None:
     server = FakeServer()
-    opener = FlakyOpener(server, {("create_project", 1): "after"})
+    opener = FlakyOpener(server, {("get_document", 1): "after"})  # the next call is the first upload intent
     result, session = _flaky_load(opener, bundle_dir, tmp_path)
     assert result.passed and session.reconnects == 1
     assert server.tools().count("create_asset_upload_intents") == len(FILES)
+    assert opener.seen["create_asset_upload_intents"] == len(FILES)  # reopened before sending, not sent twice
 
 
 @pytest.mark.parametrize("mode", ["lost", "landed"])
@@ -245,6 +247,19 @@ def test_another_write_broken_in_flight_stops_for_resume(bundle_dir: Path, tmp_p
     assert isinstance(error, TransportError) and "ReadError" in str(error) and "tok-secret" not in str(error)
     assert "create_hbjson_file" not in server.tools()
     assert _maps(tmp_path)["steps"] == ["catalog", "assets", "picks"]
+
+
+def test_landed_status_rows_pair_exactly_before_a_stamped_date_is_allowed() -> None:
+    base = {"title": "T", "description": None, "order_index": 0}
+    batch = [
+        {**base, "state": "done", "completion_date": None},
+        {**base, "state": "done", "completion_date": "2026-01-02"},
+    ]
+    dated = {**base, "id": "st_dated", "state": "done", "completion_date": "2026-01-02"}
+    stamped = {**base, "id": "st_stamped", "state": "done", "completion_date": "2026-12-09"}
+    assert _match_landed(batch, [dated, stamped]) == ["st_stamped", "st_dated"]
+    todo = [{**base, "state": "todo", "completion_date": None}]
+    assert _match_landed(todo, [{**base, "id": "st_x", "state": "todo", "completion_date": "2026-12-09"}]) is None
 
 
 # (d) resume an existing draft
@@ -302,3 +317,18 @@ def test_resume_refuses_ambiguous_assets_and_another_projects_maps(bundle_dir: P
     with pytest.raises(LoadError, match="asset_twin"):
         _resume(server, bundle_dir, tmp_path)
     assert "create_status_items" not in server.tools()
+
+
+def test_resume_maps_a_converted_photo_by_its_original_hash(bundle_dir: Path, tmp_path: Path) -> None:
+    server = _loaded_without_status(bundle_dir, tmp_path)
+    (tmp_path / "out" / "load_id_maps.json").unlink()
+    photo = server.assets[0]
+    photo["metadata"] = {"converted_from_content_hash_sha256": photo["content_hash_sha256"].upper()}
+    photo["content_hash_sha256"] = "0" * 64  # the stored JPEG's hash
+    assert _resume(server, bundle_dir, tmp_path).passed
+
+
+def test_minted_ids_never_match_a_row_without_a_catalog_origin() -> None:
+    rows = [{"id": "pfrm_sym_f1", "name": "F", "catalog_origin": {"catalog_record_id": "recUnmapped"}}]
+    with pytest.raises(LoadError, match="left no project row"):
+        minted_ids(rows, [{"id": "pfrm_local", "catalog_origin": None}], IdMaps())
