@@ -16,6 +16,8 @@ from features.mcp.tools_assets import (
     get_asset_service,
     tool_bulk_attach,
     tool_bulk_detach,
+    tool_complete_asset_uploads,
+    tool_create_asset_upload_intents,
     tool_get_asset_url,
     tool_get_job,
     tool_list_assets,
@@ -66,6 +68,8 @@ from features.mcp.tools_model_viewer import (
     tool_rename_hbjson_file,
 )
 from features.mcp.tools_projects import (
+    tool_create_project,
+    tool_create_status_items,
     tool_delete_project,
     tool_get_project,
     tool_hard_delete_project,
@@ -73,18 +77,24 @@ from features.mcp.tools_projects import (
     tool_list_status_items,
     tool_list_versions,
     tool_restore_project,
+    tool_update_status_item,
 )
-from features.project_climate_source.mcp import tool_list_project_climate_sources
+from features.project_climate_source.mcp import tool_attach_weather_source, tool_list_project_climate_sources
 from features.project_location.mcp import tool_get_project_location, tool_get_project_sun_path
 
 __all__ = [
     "tool_add_custom_field",
     "get_asset_service",
     "tool_apply_envelope_command",
+    "tool_attach_weather_source",
     "tool_bulk_attach",
     "tool_bulk_detach",
     "tool_change_custom_field_type",
+    "tool_complete_asset_uploads",
+    "tool_create_asset_upload_intents",
     "tool_create_hbjson_file",
+    "tool_create_project",
+    "tool_create_status_items",
     "tool_delete_custom_field",
     "tool_delete_hbjson_file",
     "tool_delete_project",
@@ -137,4 +147,5 @@ __all__ = [
     "tool_set_custom_field_formula",
     "tool_start_bulk_download",
     "tool_update_project",
+    "tool_update_status_item",
 ]
