@@ -801,10 +801,7 @@ def test_airtable_units_become_window_types_on_a_grid_with_frames_glazing_and_op
     assert (total.records_in, total.rows_out) == (5, 2)
     assert [(e.source_id, "no width or height" in e.reason) for e in total.excluded] == [(rec("e"), True)]
     built = next(a.applied for a in bundle.report.applied if a.topic == "Airtable windows")
-    assert (
-        built.startswith("2 window types built from 5 units: 1 with a frame on every side")
-        and "1 geometry only" in built
-    )
+    assert built.startswith("2 window types built: 1 with a frame on every side") and "1 geometry only" in built
     assert "airtable_windows:first_row" in {d.key for d in bundle.report.decisions}
     assert any("«Weird»" in w for w in bundle.report.warnings)
     assert any(w.startswith("1 window units link install psi rows") for w in bundle.report.warnings)
@@ -866,3 +863,47 @@ def test_copied_window_units_are_asked_and_v0_window_types_win(config: Transform
     _v0(config.snapshot_root / BT)  # V0 holds window types again: the unit table is not read
     v0_first = build_bundle(config, BT)
     assert [a["id"] for a in _doc(v0_first)["tables"]["apertures"]] == ["apt_v05"]
+
+
+def test_a_unit_spanning_rows_tiles_when_row_one_is_the_bottom(config: TransformConfig) -> None:
+    units = [
+        _unit("a", "A/c1r1", 40, 30, rec("f"), None),
+        _unit("b", "A/c1r2", 40, 20, rec("f"), None),
+        _unit("c", "A/c2r1", 20, 50, rec("f"), None),
+    ]
+    a = _types(_windows(config, units))["A"]  # the default: row 1 is the bottom row
+    assert a["row_heights_mm"] == pytest.approx([508.0, 762.0])
+    spans = {e["name"]: (e["row_span"], e["column_span"]) for e in a["elements"]}
+    assert spans == {"A/c1r1": ([1, 1], [0, 0]), "A/c1r2": ([0, 0], [0, 0]), "A/c2r1": ([0, 1], [1, 1])}
+
+
+def test_units_that_disagree_on_a_column_width_exclude_their_type(config: TransformConfig) -> None:
+    units = [_unit("a", "A/c1r1", 40, 30, rec("f"), None), _unit("b", "A/c1r2", 41, 20, rec("f"), None)]
+    bundle = _windows(config, units)
+    assert _types(bundle) == {}
+    excluded = next(d for d in bundle.report.decisions if d.key == "airtable_windows:excluded")
+    assert excluded.items == ["«A» (2 units): column 1 width differs between units (1016, 1041.4 mm)"]
+
+
+def test_blank_names_and_non_finite_sizes_are_not_read_as_values(config: TransformConfig) -> None:
+    blank = _unit("a", "", 40, 30, rec("f"), None)
+    del blank["fields"]["LABEL"]
+    infinite = _unit("b", "B", 40, 30, rec("f"), None)
+    infinite["fields"]["W [IN]"] = "inf"
+    bundle = _windows(config, [blank, infinite])
+    assert sorted(_types(bundle)) == [rec("a")]  # a unit with no name is named by its record id
+    total = next(t for t in bundle.report.totals if t.target == "apertures")
+    assert [e.source_id for e in total.excluded] == [rec("b")]
+
+
+def test_excluded_window_units_are_left_out_and_copied_ones_are_listed(config: TransformConfig) -> None:
+    path = config.inherited_rows
+    inherited = json.loads(path.read_text())
+    inherited["projects"][BT][UNITS] = {rec("b"): {"also_in": ["1111"], "identical_in": ["1111"]}}
+    _write(path, inherited)
+    units = [_unit("a", "A", 40, 30, rec("f"), None), _unit("b", "B", 40, 30, rec("f"), None)]
+    bundle = _windows(config, units, exclude_records={rec("b"): "another project's window"})
+    assert sorted(_types(bundle)) == ["A"]
+    rows = next(t for t in bundle.report.inherited if t.table == "«UNITS»").rows
+    assert [(r.record_id, r.excluded) for r in rows] == [(rec("b"), True)]
+    assert "airtable_windows:inherited" not in {d.key for d in bundle.report.decisions}  # nothing copied is built

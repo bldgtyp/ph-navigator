@@ -108,8 +108,11 @@ def render(report: Report) -> str:
             for c in report.assembly_checks
         ],
     )
-    within = sum(1 for c in report.aperture_checks if not c.flagged)
-    lines.append(f"Window types within 0.5%: {within} of {len(report.aperture_checks)}. U in W/m²K, ISO 10077-1.")
+    compared = [c for c in report.aperture_checks if c.v0_u is not None or "built from Airtable" not in c.note]
+    within = sum(1 for c in compared if not c.flagged)
+    uncompared = len(report.aperture_checks) - len(compared)
+    extra = f" {uncompared} built from Airtable have no V0 value to compare." if uncompared else ""
+    lines.append(f"Window types within 0.5%: {within} of {len(compared)}.{extra} U in W/m²K, ISO 10077-1.")
     lines.append("")
     lines += _table(
         ["Window type", "V0 U", "New U", "Δ", "Δ%", "Flag", "Note"],

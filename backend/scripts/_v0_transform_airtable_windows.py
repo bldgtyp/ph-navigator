@@ -12,6 +12,7 @@ map (``MapFile.window_units``); the engine holds none.
 
 from __future__ import annotations
 
+import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -30,7 +31,15 @@ from scripts._v0_transform_catalog import CatalogResolver
 from scripts._v0_transform_columns import number_of, text_of
 from scripts._v0_transform_envelope import EnvelopeResult, _unique_name
 from scripts._v0_transform_ids import row_id, symbolic_frame_id, symbolic_glazing_id
-from scripts._v0_transform_models import Exclusion, Report, TableTotal, ValueColumn, WindowUnitsMap
+from scripts._v0_transform_models import (
+    Exclusion,
+    InheritedRow,
+    InheritedTable,
+    Report,
+    TableTotal,
+    ValueColumn,
+    WindowUnitsMap,
+)
 from scripts._v0_transform_snapshot import AirtableRecord, AirtableTable, Snapshot
 from scripts._v0_transform_tables_report import inherited_for
 
@@ -70,8 +79,8 @@ def value_of(fields: dict[str, Any], columns: list[ValueColumn]) -> float | None
     """The first column holding a number, times its factor."""
     for spec in columns:
         number = number_of(fields.get(spec.column))
-        if number is not None:
-            return number * spec.factor
+        if number is not None and math.isfinite(value := number * spec.factor):
+            return value
     return None
 
 
@@ -99,7 +108,7 @@ def _units(records: list[AirtableRecord], wmap: WindowUnitsMap) -> list[_Unit]:
     pattern = re.compile(wmap.group_pattern)
     out: list[_Unit] = []
     for record in records:
-        name = text_of(record.fields.get(wmap.unit_name)).strip() or record.id
+        name = _text(record.fields, [wmap.unit_name]) or record.id
         match = pattern.match(name)
         groups = match.groupdict() if match else {}
         out.append(
@@ -116,21 +125,24 @@ def _units(records: list[AirtableRecord], wmap: WindowUnitsMap) -> list[_Unit]:
     return out
 
 
-def _single(values: list[float], what: str, warnings: list[str]) -> float:
+def _single(values: list[float], what: str) -> float:
+    """One grid dimension; units that disagree cannot tile a rectangle, so their type is excluded."""
     first = values[0]
     if any(abs(v - first) > SPAN_TOLERANCE_MM for v in values[1:]):
-        warnings.append(f"{what} differs between units ({', '.join(f'{v:g}' for v in values)} mm); first used")
+        raise ValueError(f"{what} differs between units ({', '.join(f'{v:g}' for v in values)} mm)")
     return first
 
 
 def _grid(
     units: list[_Unit], first_row: str
-) -> tuple[list[float], list[float], dict[str, tuple[tuple[int, int], tuple[int, int]]], list[str]]:
-    """Row heights, column widths, each unit's (row span, column span), and warnings.
+) -> tuple[list[float], list[float], dict[str, tuple[tuple[int, int], tuple[int, int]]]]:
+    """Row heights, column widths and each unit's (row span, column span), target rows numbered from the top.
 
-    Columns and rows are numbered from the names. A unit spans down its column
-    to the row before the next unit in that column; its height must equal the
-    rows it spans. Raises ``ValueError`` with the reason when no grid fits.
+    Columns and rows are numbered from the names. In Airtable's row order a unit
+    spans its column up to the row before the next unit in that column; the
+    spans are then flipped when row 1 is the bottom row. A unit spanning rows
+    must be as tall as they are, and units sharing a row or column must agree
+    on its size. Raises ``ValueError`` with the reason when no grid fits.
     """
     seen: set[tuple[int, int]] = set()
     for unit in units:
@@ -140,29 +152,32 @@ def _grid(
         if unit.width_mm is None or unit.height_mm is None or unit.width_mm <= 0 or unit.height_mm <= 0:
             raise ValueError(f"unit «{unit.name}» has no width or height")
     columns = sorted({u.column for u in units})
-    rows = sorted({u.row for u in units}, reverse=first_row == "bottom")
+    numbers = sorted({u.row for u in units})
+    last = len(numbers) - 1
     col_index = {c: i for i, c in enumerate(columns)}
-    row_index = {r: i for i, r in enumerate(rows)}
+    position = {r: i for i, r in enumerate(numbers)}
+
+    def target(lo: int, hi: int) -> tuple[int, int]:
+        return (last - hi, last - lo) if first_row == "bottom" else (lo, hi)
+
     spans: dict[str, tuple[tuple[int, int], tuple[int, int]]] = {}
     by_column: dict[int, list[_Unit]] = defaultdict(list)
     for unit in units:
         by_column[col_index[unit.column]].append(unit)
     for c, members in by_column.items():
-        members.sort(key=lambda u: row_index[u.row])
+        members.sort(key=lambda u: u.row)
         for i, unit in enumerate(members):
-            start = row_index[unit.row]
-            end = row_index[members[i + 1].row] - 1 if i + 1 < len(members) else len(rows) - 1
-            spans[unit.record.id] = ((start, end), (c, c))
-    warnings: list[str] = []
+            hi = position[members[i + 1].row] - 1 if i + 1 < len(members) else last
+            spans[unit.record.id] = (target(position[unit.row], hi), (c, c))
+    label = {target(i, i)[0]: number for number, i in position.items()}
     heights: list[float] = []
-    for r in range(len(rows)):
+    for r in range(len(numbers)):
         exact = [u.height_mm or 0.0 for u in units if spans[u.record.id][0] == (r, r)]
         if not exact:
-            raise ValueError(f"no unit gives the height of row {rows[r]}")
-        heights.append(_single(exact, f"row {rows[r]} height", warnings))
+            raise ValueError(f"no unit gives the height of row {label[r]}")
+        heights.append(_single(exact, f"row {label[r]} height"))
     widths = [
-        _single([u.width_mm or 0.0 for u in by_column[c]], f"column {columns[c]} width", warnings)
-        for c in range(len(columns))
+        _single([u.width_mm or 0.0 for u in by_column[c]], f"column {columns[c]} width") for c in range(len(columns))
     ]
     for unit in units:
         (start, end), _ = spans[unit.record.id]
@@ -171,7 +186,7 @@ def _grid(
             raise ValueError(
                 f"unit «{unit.name}» is {unit.height_mm:g} mm tall but spans rows summing to {spanned:g} mm"
             )
-    return heights, widths, spans, warnings
+    return heights, widths, spans
 
 
 def _frame_values(fields: dict[str, Any], wmap: WindowUnitsMap) -> dict[str, object]:
@@ -206,7 +221,7 @@ def _products(
             report.warn(f"«{table.name}» record {record_id} is linked from a window unit but not in the snapshot.")
             continue
         fields = record.fields
-        name = text_of(fields.get(wmap.frame_name if frames else wmap.glazing_name)).strip() or record_id
+        name = _text(fields, [wmap.frame_name if frames else wmap.glazing_name]) or record_id
         values = _frame_values(fields, wmap) if frames else _glazing_values(fields, wmap)
         target, entry = resolver.resolve(family, record_id, name, values)
         entry.used_by = used[record_id]
@@ -316,6 +331,7 @@ def build_airtable_windows(
     resolver: CatalogResolver,
     env: EnvelopeResult,
     inherited_doc: dict[str, Any],
+    exclude_records: dict[str, str],
     report: Report,
 ) -> AirtableWindows | None:
     """Window types from the unit table; ``None`` when the snapshot has no such table.
@@ -329,13 +345,23 @@ def build_airtable_windows(
         return None
     frame_table = _table(snap, wmap.frames)
     glazing_table = _table(snap, wmap.glazings)
-    records = sorted(snap.records(units_table.id) or [], key=lambda r: r.id)
+    listed = snap.records(units_table.id)
+    if listed is None:
+        report.warn(f"«{units_table.name}» is in the schema but has no records file in the snapshot.")
+    every = sorted(listed or [], key=lambda r: r.id)
+    records = [r for r in every if r.id not in exclude_records]
     consumed = {units_table.id: "window types built from these rows (apertures)"}
     for table in (frame_table, glazing_table):
         if table is not None:
             consumed[table.id] = "project frames and glazings built from the rows the window units use"
     result = AirtableWindows(table_ids=consumed)
-    total = TableTotal(source=f"«{units_table.name}»", target="apertures", records_in=len(records), rows_out=0)
+    total = TableTotal(source=f"«{units_table.name}»", target="apertures", records_in=len(every), rows_out=0)
+    total.excluded.extend(
+        Exclusion(source_id=r.id, reason=f"excluded by override: {exclude_records[r.id]}")
+        for r in every
+        if r.id in exclude_records
+    )
+    excluded_items: list[str] = []
 
     groups: dict[str, list[_Unit]] = defaultdict(list)
     for unit in _units(records, wmap):
@@ -344,18 +370,17 @@ def build_airtable_windows(
     for stem in sorted(groups, key=lambda s: (s.casefold(), s)):
         members = groups[stem]
         try:
-            heights, widths, spans, warnings = _grid(members, first_row)
+            heights, widths, spans = _grid(members, first_row)
             plan = _Planned(stem, members, heights, widths, spans)
             plan.entry(stem, wmap, None)  # the coverage check, before any product is resolved
         except ValueError as exc:
             text = str(exc)
             reason = " ".join(text.split("\n")[1:3]).strip() if "validation error" in text else text
             total.excluded.extend(Exclusion(source_id=u.record.id, reason=f"«{stem}»: {reason}") for u in members)
+            excluded_items.append(f"«{stem}» ({len(members)} units): {reason}")
             result.excluded_types += 1
             continue
         planned.append(plan)
-        for warning in warnings:
-            report.warn(f"Window type «{stem}»: {warning}.")
 
     used_frames: dict[str, int] = defaultdict(int)
     used_glazings: dict[str, int] = defaultdict(int)
@@ -365,6 +390,11 @@ def build_airtable_windows(
                 used_frames[link] += 1
         for link in _link(unit.record.fields, wmap.glazing)[:1]:
             used_glazings[link] += 1
+    for used, table, kind in ((used_frames, frame_table, "frame"), (used_glazings, glazing_table, "glazing")):
+        if used and table is None:
+            report.warn(
+                f"Window units link {len(used)} {kind} records, but the map's {kind} table is not in the snapshot."
+            )
     refs = _Refs(
         frames=_products(snap, frame_table, used_frames, "frame_types", wmap, resolver, env, report)
         if frame_table
@@ -397,18 +427,55 @@ def build_airtable_windows(
     total.rows_out = len(planned)
     report.totals.append(total)
     installs = sum(1 for r in records if _link(r.fields, wmap.install_columns))
-    _report(result, first_row, multi_row, refs, installs, total, report)
-    inherited = inherited_for(inherited_doc, snap.project.bt_number, units_table.id)
-    copied = {rid: sorted(v.get("identical_in") or []) for rid, v in inherited.items() if v.get("identical_in")}
-    if copied:
-        others = sorted({p for found in copied.values() for p in found})
+    _report(result, first_row, multi_row, refs, installs, excluded_items, report)
+    _inherited(
+        snap,
+        units_table,
+        every,
+        {u.record.id for p in planned for u in p.members},
+        exclude_records,
+        inherited_doc,
+        wmap,
+        report,
+    )
+    return result
+
+
+def _inherited(
+    snap: Snapshot,
+    units_table: AirtableTable,
+    every: list[AirtableRecord],
+    built: set[str],
+    exclude_records: dict[str, str],
+    inherited_doc: dict[str, Any],
+    wmap: WindowUnitsMap,
+    report: Report,
+) -> None:
+    """Units identical to another project's: listed in the report's inherited rows, asked when any is built."""
+    flags = inherited_for(inherited_doc, snap.project.bt_number, units_table.id)
+    rows = [
+        InheritedRow(
+            record_id=r.id,
+            label=_text(r.fields, [wmap.unit_name]) or r.id,
+            identical_in=sorted(flags[r.id]["identical_in"]),
+            excluded=r.id in exclude_records,
+        )
+        for r in every
+        if (flags.get(r.id) or {}).get("identical_in")
+    ]
+    if not rows:
+        return
+    report.inherited.append(InheritedTable(table=f"«{units_table.name}»", rows=rows))
+    loaded = [row for row in rows if row.record_id in built]
+    if loaded:
+        others = sorted({p for row in loaded for p in row.identical_in})
         report.decide(
             TOPIC,
-            f"{len(copied)} of the {len(records)} window units are identical to units in project(s) "
-            f"{', '.join(others)}: the base may hold another project's windows. Load them as this project's?",
+            f"{len(loaded)} of the window units built are identical to units in project(s) {', '.join(others)}: "
+            "the base may hold another project's windows. Load them as this project's? (record ids under "
+            "exclude_records in map-override.json to leave them out)",
             key="airtable_windows:inherited",
         )
-    return result
 
 
 def _report(
@@ -417,23 +484,22 @@ def _report(
     multi_row: list[str],
     refs: _Refs,
     installs: int,
-    total: TableTotal,
+    excluded_items: list[str],
     report: Report,
 ) -> None:
     report.apply(
         TOPIC,
         "V0 holds no window types for this project; build them from the Airtable window units?",
-        f"{result.full + result.geometry_only} window types built from {total.records_in} units: {result.full} with "
+        f"{result.full + result.geometry_only} window types built: {result.full} with "
         f"a frame on every side and a glazing on every element, {result.geometry_only} geometry only (some frame or "
         f"glazing missing); {result.excluded_types} types excluded (listed under the units table's totals)",
     )
     if result.excluded_types:
-        first_reason = {e.reason.split(":", 1)[0]: e.reason for e in reversed(total.excluded)}
         report.decide(
             TOPIC,
-            f"{result.excluded_types} window types ({len(total.excluded)} units) cannot be built from the Airtable "
-            "rows. Load the project without them, or correct the rows in Airtable and re-read before the load?",
-            items=sorted(first_reason.values()),
+            f"{result.excluded_types} window types cannot be built from the Airtable rows. Load the project without "
+            "them, or correct the rows in Airtable and re-read before the load?",
+            items=excluded_items,
             key="airtable_windows:excluded",
         )
     if multi_row:

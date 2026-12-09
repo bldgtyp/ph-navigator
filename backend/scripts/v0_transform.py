@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     report = bundle.report
     print(f"Bundle written to {config.bundles_dir / args.project} ({len(written)} files).")
     print(f"Document valid: {report.document_valid}; {report.document_bytes:,} bytes.")
-    compared = [c for c in report.aperture_checks if c.v0_u is not None]
+    compared = [c for c in report.aperture_checks if c.v0_u is not None or "built from Airtable" not in c.note]
     uncompared = len(report.aperture_checks) - len(compared)
     print(
         f"Assemblies within 0.5%: {sum(not c.flagged for c in report.assembly_checks)}/{len(report.assembly_checks)}; "

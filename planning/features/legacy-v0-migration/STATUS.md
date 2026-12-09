@@ -257,17 +257,16 @@ Window types from the Airtable unit, frame-type and glazing-type tables, for
 projects whose V0 holds none (`_v0_transform_airtable_windows.py`, map
 section `window_units`). Units sharing a name stem form one type, placed on
 a grid by the column and row numbers in their names; a unit spans down its
-column to the next unit and must be as tall as the rows it spans, or its
-type is excluded. Row 1 is the bottom row by default; bases differ, so a
+column to the next unit, must be as tall as the rows it spans, and must
+agree with the units sharing its row or column, or its type is excluded. Row 1 is the bottom row by default; bases differ, so a
 type with more than one row raises a per-project question. Frames and
 glazings resolve against the catalog by exact name as V0's do. Units with no
 width or height are excluded, never sized by guess. Install psi links are
 counted, not assigned.
 
-- Dry run of the nine Wave C projects: 323 window types built from 453
-  units (134 with every frame and glazing, 189 geometry only); 103 units
-  excluded (no width or height, mostly two bases with none at all; one
-  grid that does not tile with row 1 at the bottom).
+- Dry run of the nine Wave C projects: 324 window types built from 453
+  units (134 with every frame and glazing, 190 geometry only); 100 units
+  excluded, all for having no width or height (two bases record none).
   Every frame and glazing name misses the catalog (65 frame and 11
   glazing rows across the projects), so no full window type can load until each is aliased or
   added to the catalog.

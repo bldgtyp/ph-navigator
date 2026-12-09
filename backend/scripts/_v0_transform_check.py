@@ -203,9 +203,12 @@ def check_apertures(doc: ProjectDocumentV1, env: EnvelopeResult, snap: Snapshot,
     misses = [s["name"] for s in env.symbolic_glazings if s["catalog_record_id"] is None]
     misses += [s["name"] for s in env.symbolic_frames if s["catalog_record_id"] is None]
     if misses:
+        source = (
+            "Airtable" if any("airtable_record_id" in s for s in env.symbolic_frames + env.symbolic_glazings) else "V0"
+        )
         report.check_notes.append(
             f"{len(misses)} glazings/frames without a catalog match ({'; '.join(f'«{m}»' for m in misses)}) are "
-            "calculated here with V0's own values. Once they are aliased or added to the catalog they take the "
+            f"calculated here with {source}'s own values. Once they are aliased or added to the catalog they take the "
             "catalog's values, so rerun the transform and this window check after applying aliases."
         )
     checks = [c for c in report.aperture_checks if c.pct_diff is not None]

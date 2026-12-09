@@ -407,7 +407,9 @@ def build_bundle(config: TransformConfig, bt_number: str) -> Bundle:
         build_apertures(snap, resolver, env, report)
     elif mapfile.window_units is not None:
         first_row = override.window_units_first_row or mapfile.window_units.first_row
-        windows = build_airtable_windows(snap, mapfile.window_units, first_row, resolver, env, inherited_doc, report)
+        windows = build_airtable_windows(
+            snap, mapfile.window_units, first_row, resolver, env, inherited_doc, override.exclude_records, report
+        )
     doc.tables.assemblies = env.assemblies
     doc.tables.project_materials = env.materials
     doc.tables.project_frames = env.frames
