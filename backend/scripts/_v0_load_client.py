@@ -224,6 +224,7 @@ READ_TOOLS = frozenset(
         "list_catalog_frame_types",
         "list_catalog_glazing_types",
         "list_hbjson_files",
+        "list_hbjson_spaces",  # reads the model (runs extraction once; a second read returns the same spaces)
         "list_project_climate_sources",
         "list_projects",
         "list_status_items",
@@ -314,9 +315,9 @@ class ReconnectingSession:
         try:
             return await self._attempt(name, arguments)
         except TransportError as exc:
+            self.close()  # retire the broken connection: the next call, recovery reads included, opens a fresh one
             if exc.sent and name not in READ_TOOLS:
                 raise
-            self.close()
             self.reconnects += 1
             await self.connect()
             return await self._attempt(name, arguments)
@@ -324,7 +325,7 @@ class ReconnectingSession:
     async def _attempt(self, name: str, arguments: dict[str, Any] | None) -> Any:
         conn = self._conn
         session = conn.session
-        if session is None or conn.dead.is_set():
+        if session is None or conn.dead.is_set() or conn.stop.is_set():
             raise TransportError(name, conn.failure, sent=False)
         outcome: dict[str, Any] = {}
         async with anyio.create_task_group() as race:
@@ -356,7 +357,9 @@ def _is_transport(exc: BaseException) -> bool:
 
     if isinstance(exc, McpError):
         return exc.error.code == CONNECTION_CLOSED
-    return isinstance(exc, (httpx.TransportError, anyio.ClosedResourceError, anyio.BrokenResourceError))
+    return isinstance(
+        exc, (httpx.TransportError, anyio.ClosedResourceError, anyio.BrokenResourceError, anyio.EndOfStream)
+    )
 
 
 @asynccontextmanager

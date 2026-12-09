@@ -172,9 +172,10 @@ into Phase 4.
 
 Both fixed on branch `fix/v0-loader-resilience` (pull request against the
 migration branch; not merged, not run against production). Evidence:
-`tests/test_v0_load_resilience.py`, 19 tests, written failing first
-(15 failed on stubs; 4 more from the first review round failed before
-their fixes), 65 passing with `tests/test_v0_load.py`.
+`tests/test_v0_load_resilience.py`, 21 tests: 15 written failing first
+on stubs, 4 more from the first review round failed before their fixes,
+2 coverage tests from the second round; 67 passing with
+`tests/test_v0_load.py`.
 
 - **A transport error after project creation loses the run's id maps.**
   Fixed on branch. The production run broke on the client side at its first

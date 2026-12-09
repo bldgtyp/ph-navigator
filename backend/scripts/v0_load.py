@@ -56,6 +56,8 @@ from scripts._v0_load_run import LoadOptions, Log, PreflightFailed, clear_eviden
 
 
 async def _run(args: argparse.Namespace, log: Log) -> int:
+    if args.resume is not None and not args.resume.strip():
+        raise LoadError("--resume needs a project id")
     credentials = read_credentials(args.credentials)
     bundle = load_bundle(args.bundle, args.snapshot_root)
     options = LoadOptions(

@@ -69,7 +69,12 @@ def read_id_maps(out_dir: Path, project_id: str) -> dict[str, Any]:
     path = out_dir / ID_MAPS_FILE
     if not path.is_file():
         return {}
-    data = json.loads(path.read_text())
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError:
+        data = None
+    if not isinstance(data, dict):
+        raise LoadError(f"{path} is not a JSON object; move it aside to rebuild the id maps")
     if data.get("project_id") != project_id:
         raise LoadError(
             f"{path} holds the id maps of project {data.get('project_id')!r}, not {project_id!r}; "

@@ -109,7 +109,9 @@ def save_id_maps(out_dir: Path, phn: Phn, maps: IdMaps, step: str | None = None)
     if step and step not in maps.steps:
         maps.steps.append(step)
     data = {"project_id": phn.project_id, "version_id": phn.version_id, "steps": maps.steps, **maps.as_json()}
-    _write(out_dir / ID_MAPS_FILE, data)
+    partial = out_dir / (ID_MAPS_FILE + ".partial")
+    _write(partial, data)
+    partial.replace(out_dir / ID_MAPS_FILE)  # atomic: a run killed mid-write leaves the previous maps whole
 
 
 def refuse_save_outside_local(options: LoadOptions) -> None:

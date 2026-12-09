@@ -328,6 +328,41 @@ def test_resume_refuses_ambiguous_assets_and_another_projects_maps(bundle_dir: P
     assert "create_status_items" not in server.tools()
 
 
+def test_resume_fails_on_mismatched_status_items_a_missing_weather_source_or_another_number(
+    bundle_dir: Path, tmp_path: Path
+) -> None:
+    server = _loaded_without_status(bundle_dir, tmp_path)
+    server.status.append(
+        {
+            "id": "st_other",
+            "title": "Other",
+            "state": "todo",
+            "completion_date": None,
+            "description": None,
+            "order_index": 0,
+        }
+    )
+    server.weather_ref = None
+    result = _resume(server, bundle_dir, tmp_path)
+    assert not result.passed and result.status_mismatches == 1
+    assert any("weather source" in p for p in result.file_problems)
+    assert "create_status_items" not in server.tools()
+    server.project_meta["bt_number"] = "OTHER"
+    with pytest.raises(LoadError, match="holds number 'OTHER'"):
+        _resume(server, bundle_dir, tmp_path)
+
+
+def test_a_partly_landed_status_batch_stops_the_load(bundle_dir: Path, tmp_path: Path) -> None:
+    server = FakeServer()
+    original = server.t_create_status_items
+    server.t_create_status_items = lambda a: original({**a, "items": a["items"][:1]})  # ty: ignore[invalid-assignment]
+    opener = FlakyOpener(server, {("create_status_items", 1): "landed"})
+    with pytest.raises(ExceptionGroup) as caught:
+        _flaky_load(opener, bundle_dir, tmp_path)
+    assert "1 status item(s) of a batch of 2 landed" in str(caught.value.exceptions[0])
+    assert opener.seen["create_status_items"] == 1
+
+
 def test_resume_maps_a_converted_photo_by_its_original_hash(bundle_dir: Path, tmp_path: Path) -> None:
     server = _loaded_without_status(bundle_dir, tmp_path)
     (tmp_path / "out" / "load_id_maps.json").unlink()
