@@ -46,9 +46,11 @@ itself is not merged to `main`.
 `backend/scripts/v0_load.py` loads a bundle through agent tools only. The
 pilot loaded into a fresh local dev project, read back with no unexpected
 difference, and is saved there as the named version "V0 import"; project
-id and number are in the private ledger. Next: Ed opens that local project
-and reviews it against the mapping report (Phase 3 acceptance), and the
-owed review pass on `b68e9bd5`.
+id and number are in the private ledger. Ed waived the local review on 2026-12-09:
+the machine checks cover fidelity, and the owner's review of each
+production draft before saving covers the mapping. Phase 3 is complete
+apart from the owed review pass on `b68e9bd5`. Next: the production deploy
+of #129 (Ed requests it separately), the gate into Phase 4.
 
 ## Pilot decisions answered 2026-12-09
 

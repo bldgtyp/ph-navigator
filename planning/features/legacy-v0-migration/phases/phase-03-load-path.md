@@ -225,5 +225,7 @@ field path, and two sibling tools that name the same parameter differently.
   tools only, with no browser-session route. **Done 2026-12-09** (PR B branch).
 - The read-back diff shows only the allowed differences; computed values
   equal the bundle's report. **Done 2026-12-09.**
-- Ed has opened the local project and reviewed it against the mapping
-  report.
+- ~~Ed has opened the local project and reviewed it against the mapping
+  report.~~ Waived by Ed 2026-12-09: the read-back diff and computed checks
+  cover fidelity; the owner's review of each production draft covers the
+  mapping.
