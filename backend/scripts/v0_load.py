@@ -74,7 +74,7 @@ async def _run(args: argparse.Namespace, log: Log) -> int:
 
         async with reconnecting_session(lambda: open_session(credentials)) as session:
             phn = Phn(session)
-            if args.resume:
+            if args.resume is not None:  # an empty id must never fall through to a load that creates a project
                 result = await resume(phn, bundle, options, args.resume, log)
             else:
                 try:
@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     out_dir: Path = args.out_dir or args.bundle
     out_dir.mkdir(parents=True, exist_ok=True)
     # Before anything can fail: no earlier run's PASS survives a failed attempt. A resume keeps the id maps.
-    clear_evidence(out_dir, keep_id_maps=bool(args.resume))
+    clear_evidence(out_dir, keep_id_maps=args.resume is not None)
     with (out_dir / "load.log").open("a") as stream:
         log = Log(stream)
         try:

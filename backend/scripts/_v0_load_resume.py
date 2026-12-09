@@ -40,6 +40,8 @@ from scripts._v0_load_run import (
 
 async def resume(phn: Phn, bundle: Bundle, options: LoadOptions, project_id: str, log: Log) -> LoadResult:
     refuse_save_outside_local(options)
+    if not (project_id := project_id.strip()):
+        raise LoadError("--resume needs a project id")
     options.bt_number = options.bt_number.strip()
     persisted = read_id_maps(options.out_dir, project_id)
     clear_evidence(options.out_dir, keep_id_maps=True)  # no earlier PASS survives this run

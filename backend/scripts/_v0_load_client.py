@@ -258,6 +258,16 @@ class TransportError(LoadError):
 SessionOpener = Callable[[], AbstractAsyncContextManager[ToolSession]]
 
 
+@dataclass
+class _Connection:
+    """One opened session's state. Each connection has its own, so a closing one cannot touch the next."""
+
+    session: ToolSession | None = None
+    failure: BaseException | None = None
+    dead: anyio.Event = field(default_factory=anyio.Event)
+    stop: anyio.Event = field(default_factory=anyio.Event)
+
+
 class ReconnectingSession:
     """One MCP session held open by its own task, reopened once when it breaks under a call.
 
@@ -271,38 +281,34 @@ class ReconnectingSession:
     def __init__(self, opener: SessionOpener, tg: TaskGroup) -> None:
         self._opener = opener
         self._tg = tg
-        self._session: ToolSession | None = None
-        self._failure: BaseException | None = None
-        self._dead = anyio.Event()
-        self._stop = anyio.Event()
+        self._conn = _Connection()
         self.reconnects = 0
 
     async def connect(self) -> None:
-        self._session, self._failure = None, None
-        self._dead, self._stop = anyio.Event(), anyio.Event()
+        conn = self._conn = _Connection()
         ready = anyio.Event()
 
-        async def hold(dead: anyio.Event, stop: anyio.Event) -> None:
+        async def hold() -> None:
             try:
                 async with self._opener() as session:
-                    self._session = session
+                    conn.session = session
                     ready.set()
-                    await stop.wait()
+                    await conn.stop.wait()
             except anyio.get_cancelled_exc_class():
                 raise
             except BaseException as exc:  # the transport's group: kept for its class names, never re-raised here
-                self._failure = exc
+                conn.failure = exc
             finally:
-                dead.set()
+                conn.dead.set()
                 ready.set()
 
-        self._tg.start_soon(hold, self._dead, self._stop)
+        self._tg.start_soon(hold)
         await ready.wait()
-        if self._session is None:
-            raise TransportError("initialize", self._failure, sent=False)
+        if conn.session is None:
+            raise TransportError("initialize", conn.failure, sent=False)
 
     def close(self) -> None:
-        self._stop.set()
+        self._conn.stop.set()
 
     async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
         try:
@@ -316,9 +322,10 @@ class ReconnectingSession:
             return await self._attempt(name, arguments)
 
     async def _attempt(self, name: str, arguments: dict[str, Any] | None) -> Any:
-        session, dead = self._session, self._dead
-        if session is None or dead.is_set():
-            raise TransportError(name, self._failure, sent=False)
+        conn = self._conn
+        session = conn.session
+        if session is None or conn.dead.is_set():
+            raise TransportError(name, conn.failure, sent=False)
         outcome: dict[str, Any] = {}
         async with anyio.create_task_group() as race:
 
@@ -330,7 +337,7 @@ class ReconnectingSession:
                 race.cancel_scope.cancel()
 
             async def watch() -> None:
-                await dead.wait()
+                await conn.dead.wait()
                 race.cancel_scope.cancel()
 
             race.start_soon(call)
@@ -340,7 +347,7 @@ class ReconnectingSession:
         error = outcome.get("error")
         if error is not None and not _is_transport(error):
             raise error
-        raise TransportError(name, self._failure or error, sent=True)
+        raise TransportError(name, conn.failure or error, sent=True)
 
 
 def _is_transport(exc: BaseException) -> bool:

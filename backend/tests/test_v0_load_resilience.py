@@ -177,6 +177,15 @@ def test_an_unknown_error_inside_the_session_group_prints_only_its_class(
     assert "tok-secret" not in log and "ExceptionGroup" not in log
 
 
+def test_a_blank_resume_id_stops_and_never_loads(
+    monkeypatch: pytest.MonkeyPatch, bundle_dir: Path, tmp_path: Path
+) -> None:
+    server = FakeServer()
+    code, log = _main(monkeypatch, server, bundle_dir, tmp_path, "--resume", " ")
+    assert code == 2 and "--resume needs a project id" in log
+    assert server.calls == []
+
+
 # (b) id maps written as they are produced
 
 
