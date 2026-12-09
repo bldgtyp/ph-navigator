@@ -20,7 +20,7 @@ ALLOWED = re.compile(
 )
 ABSENT = "<absent>"
 R_TOLERANCE = 2e-6  # m2K/W; the report and the tool both give R to six places
-U_TOLERANCE = 5e-4  # W/m2K; the report gives U to three places (the tool to four)
+U_TOLERANCE = 5e-5  # W/m2K; the report and the tool both give U to four places
 
 
 @dataclass(frozen=True)
@@ -34,10 +34,9 @@ class Difference:
 
 
 def _equal(a: Any, b: Any) -> bool:
+    """Stored values compare exactly: tolerances belong only to the computed-value checks."""
     if isinstance(a, bool) or isinstance(b, bool):
-        return a == b
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+        return type(a) is type(b) and a == b
     return a == b
 
 

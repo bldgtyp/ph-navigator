@@ -287,6 +287,18 @@ def remap(value: Any, maps: IdMaps) -> Any:
     return _walk(value, swap)
 
 
+def ambiguous_symbolic_ids(bundle: Bundle) -> list[str]:
+    """Symbolic ids the manifest gives to more than one file: their uploads would overwrite one mapping."""
+    hashes: dict[str, set[str]] = {}
+    for asset in bundle.assets:
+        hashes.setdefault(asset.symbolic_id, set()).add(asset.sha256)
+    return [
+        f"symbolic id {sym} names {len(found)} different files"
+        for sym, found in sorted(hashes.items())
+        if len(found) > 1
+    ]
+
+
 def expected_document(bundle: Bundle, maps: IdMaps, bt_number: str) -> dict[str, Any]:
     """The bundle document as the target should hold it after a faithful load."""
     doc = remap(copy.deepcopy(bundle.document), maps)
@@ -300,6 +312,7 @@ def leftover_symbolic(value: Any) -> list[str]:
 
 __all__ = [
     "AssetEntry",
+    "ambiguous_symbolic_ids",
     "Bundle",
     "BundleError",
     "IdMaps",

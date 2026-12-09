@@ -103,7 +103,9 @@ def clear_evidence(out_dir: Path) -> None:
 
 
 def refuse_save_outside_local(options: LoadOptions) -> None:
-    if options.save_as and not is_local_api(options.api):
+    if options.save_as is not None and not options.save_as.strip():
+        raise LoadError("--save-as needs a version name")
+    if options.save_as is not None and not is_local_api(options.api):
         raise LoadError(f"refusing to save: {options.api} is not a loopback API. A production load ends at the draft.")
 
 

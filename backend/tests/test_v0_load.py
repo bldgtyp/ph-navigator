@@ -1069,3 +1069,42 @@ def test_membrane_thickness_survives_the_real_command_handlers() -> None:
         body = apply_command(cast(Any, None), body, adapter.validate_python(command))
     layer = next(a for a in body.tables.assemblies if a.id == "asm_m").layers[0]
     assert layer.thickness_mm == 30.0
+
+
+def test_stored_values_compare_exactly_and_booleans_by_type() -> None:
+    expected = {"tables": {"rooms": {"rows": [{"id": "r1", "n": 1_000_000_000, "flag": True}]}}}
+    actual = copy.deepcopy(expected)
+    actual["tables"]["rooms"]["rows"][0].update(n=1_000_000_001, flag=1)
+    assert sorted(d.path for d in deep_diff(expected, actual)) == [
+        "doc.tables.rooms.rows[r1].flag",
+        "doc.tables.rooms.rows[r1].n",
+    ]
+
+
+def test_u_value_check_holds_the_fourth_decimal() -> None:
+    report = {"aperture_checks": [{"name": "W", "new_u": 0.8}]}
+    assert check_apertures(report, [("W", 0.8)]) == []
+    assert len(check_apertures(report, [("W", 0.8004)])) == 1
+
+
+def test_one_symbolic_id_on_two_files_stops_before_create(bundle_dir: Path, tmp_path: Path) -> None:
+    other = b"%PDF-other"
+    (tmp_path / "snapshots" / BT / "files" / "asset_sym_aaa_2.bin").write_bytes(other)
+    manifest = json.loads((bundle_dir / "assets.json").read_text())
+    duplicate = _manifest_entry("asset_sym_aaa", other)
+    duplicate["snapshot_path"] = "files/asset_sym_aaa_2.bin"
+    manifest["assets"].append(duplicate)
+    (bundle_dir / "assets.json").write_text(json.dumps(manifest))
+    server = FakeServer()
+    with pytest.raises(PreflightFailed) as caught:
+        _run(server, bundle_dir, tmp_path)
+    assert "asset_sym_aaa" in str(caught.value.problems)
+    assert all(name != "create_project" for name, _ in server.calls)
+
+
+@pytest.mark.parametrize("name", ["", "   "])
+def test_blank_save_name_is_refused_before_any_call(bundle_dir: Path, tmp_path: Path, name: str) -> None:
+    server = FakeServer()
+    with pytest.raises(LoadError, match="needs a version name"):
+        _run(server, bundle_dir, tmp_path, save_as=name)
+    assert server.calls == []

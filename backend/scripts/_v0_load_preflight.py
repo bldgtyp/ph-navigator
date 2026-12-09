@@ -14,6 +14,7 @@ from typing import Any
 from scripts._v0_load_bundle import (
     Bundle,
     BundleError,
+    ambiguous_symbolic_ids,
     missing_references,
     row_tables,
     verify_files,
@@ -109,6 +110,7 @@ async def run_preflight(phn: Phn, bundle: Bundle, bt_number: str) -> Preflight:
         result.problems.extend(shared_picks(tables.get(table, []), result.catalog_map, family))
     result.problems.extend(f"asset referenced but absent from the manifest: {m}" for m in missing_references(bundle))
     result.problems.extend(verify_files(bundle.assets, bundle.snapshot_root))
+    result.problems.extend(ambiguous_symbolic_ids(bundle))
     membranes = membrane_materials(tables.get("project_materials", []))
     result.problems.extend(oversized_assemblies(tables.get("assemblies", []), membranes))
     result.problems.extend(split_membrane_layers(tables.get("assemblies", []), membranes))
