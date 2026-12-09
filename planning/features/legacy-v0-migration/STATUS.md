@@ -170,17 +170,35 @@ into Phase 4.
 
 ## Loader follow-ups from the production pilot (before Phase 5)
 
-- **A transport error after project creation loses the run's id maps.** The
-  production run broke on the client side at its first status-item call,
-  after 3 minutes of uploads; the request never reached the server, and
-  the same call succeeded when re-run. The loader writes its id maps only at
-  verify, so finishing needed a hand-built read-only verify. Fix: write the
-  maps as each step produces them, retry a call once on a transport error,
-  and add a verify-only mode for an existing draft.
-- **Errors inside the MCP session surface as `ExceptionGroup`.** The client's
-  task group wraps them, so the loader's `LoadError`/`ToolError` handling
-  never matches and every failure exits 3 with no detail. Unwrap the group
-  and keep the redaction.
+Both fixed on branch `fix/v0-loader-resilience` (pull request against the
+migration branch; not merged, not run against production). Evidence:
+`tests/test_v0_load_resilience.py`, 21 tests: 15 written failing first
+on stubs, 4 more from the first review round failed before their fixes,
+2 coverage tests from the second round; 67 passing with
+`tests/test_v0_load.py`.
+
+- **A transport error after project creation loses the run's id maps.**
+  Fixed on branch. The production run broke on the client side at its first
+  status-item call; the request never reached the server, and the same call
+  succeeded when re-run. Now: the id maps (`load_id_maps.json`, with a
+  `steps` list) are written after project creation, after the uploads and
+  right after the picks. The MCP session is held in its own task, so a
+  broken transport fails the pending call as `TransportError` instead of
+  cancelling the load; the call is sent again once on a fresh session when
+  it was never sent or only reads. A status-item batch broken in flight is
+  listed first and sent again only when none of it landed. Any other write
+  broken in flight stops the load. `--resume <project id>` finishes a stopped
+  load: it reuses the persisted maps or rebuilds them as the hand-built
+  production recovery did, creates status items only when the project has
+  none, checks the model file and weather source by reading them, and runs
+  the loader's verify. It never creates a project and never saves outside a
+  loopback API. An in-process check against the real MCP SDK transport
+  confirmed both paths (a read retried on a fresh session; a write failing
+  with the error's class name only).
+- **Errors inside the MCP session surface as `ExceptionGroup`.** Fixed on
+  branch. The loader unwraps nested groups to their leaves: its own errors
+  exit as before (2, with their text); anything else exits 3 with class
+  names only.
 
 ## Known follow-ups in the tools (before Phase 5)
 

@@ -58,12 +58,17 @@ class Bundle:
 
 @dataclass
 class IdMaps:
-    """Bundle id -> target id. ``catalog`` maps catalog record ids across environments."""
+    """Bundle id -> target id. ``catalog`` maps catalog record ids across environments.
+
+    ``steps`` names the maps that are complete (``catalog``, ``assets``, ``picks`` for frames and
+    glazings), so a resumed load knows which persisted maps it can trust.
+    """
 
     catalog: dict[str, str] = field(default_factory=dict)
     frames: dict[str, str] = field(default_factory=dict)
     glazings: dict[str, str] = field(default_factory=dict)
     assets: dict[str, str] = field(default_factory=dict)
+    steps: list[str] = field(default_factory=list)
 
     def as_json(self) -> dict[str, dict[str, str]]:
         return {"catalog": self.catalog, "frames": self.frames, "glazings": self.glazings, "assets": self.assets}

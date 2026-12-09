@@ -74,17 +74,20 @@ def shared_picks(rows: list[dict[str, Any]], catalog_map: dict[str, str], family
     ]
 
 
-def number_problem(bt_number: str, listing: dict[str, Any]) -> str | None:
-    """Best effort: the listing shows only projects the token can reach. ``create_project`` is the hard guard."""
+def number_problem(bt_number: str, listing: dict[str, Any], own_project: str | None = None) -> str | None:
+    """Best effort: the listing shows only projects the token can reach. ``create_project`` is the hard guard.
+
+    ``own_project`` is the project a resumed load is finishing: it holds the number by right.
+    """
     for project in listing.get("projects", []):
-        if str(project.get("bt_number")) == bt_number:
+        if str(project.get("bt_number")) == bt_number and project.get("id") != own_project:
             return f"project number {bt_number!r} is already in use (project {project.get('id')})"
     return None
 
 
-async def run_preflight(phn: Phn, bundle: Bundle, bt_number: str) -> Preflight:
+async def run_preflight(phn: Phn, bundle: Bundle, bt_number: str, own_project: str | None = None) -> Preflight:
     result = Preflight()
-    if problem := number_problem(bt_number, await phn.call("list_projects", {})):
+    if problem := number_problem(bt_number, await phn.call("list_projects", {}), own_project):
         result.problems.append(problem)
     tables = bundle.document["tables"]
     for table, family, tool in CATALOG_SOURCES:
