@@ -175,8 +175,11 @@ where the build settles what the spec left open:
 - **Saved version re-checked.** After `--save-as`, the saved version is read
   back and diffed again; the project metadata (client included), one U
   result per window type, and the model link's asset and name are checked
-  too. R is compared at the tools' six places (2e-6), U at the report's
-  three (5e-4).
+  too. R is compared at the tools' six places (2e-6), U at the
+  calculator's four (5e-5). Stored document values compare exactly, with
+  booleans compared by type; tolerances belong only to computed values.
+- **One file per asset id.** A symbolic asset id that names two files in
+  the manifest is a preflight problem.
 - **Uploads.** One intent per file, requested right before its PUT.
 - **One weather file.** Two distinct weather files on the loaded model
   entry are a preflight problem.
