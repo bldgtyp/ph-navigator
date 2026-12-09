@@ -50,8 +50,9 @@ id and number are in the private ledger. Ed waived the local review on 2026-12-0
 the machine checks cover fidelity, and the owner's review of each
 production draft before saving covers the mapping. The owed review pass on `b68e9bd5`
 ran the same day and found one contract defect (below), so Phase 3 is
-complete apart from that fix. Next: fix the published schemas on `main`,
-then the production deploy of #129 (Ed requests it separately), the gate
+complete apart from that fix. The fix is open as
+[#131](https://github.com/bldgtyp/ph-navigator/pull/131) against `main`
+(reviewed, no P0/P1). Next: merge #131, then the production deploy of #129 (Ed requests it separately), the gate
 into Phase 4.
 
 ## Pilot decisions answered 2026-12-09
