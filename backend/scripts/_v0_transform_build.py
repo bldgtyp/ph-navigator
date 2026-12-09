@@ -369,7 +369,9 @@ def build_bundle(config: TransformConfig, bt_number: str) -> Bundle:
     override = _load_override(config.snapshot_root / bt_number / "map-override.json")
     stamp = str(snap.manifest["first_extracted_at"])
     created_at = datetime.fromisoformat(stamp)
-    report = Report(bt_number=bt_number, snapshot_extracted_at=stamp, confirmed=override.confirmed)
+    report = Report(
+        bt_number=bt_number, snapshot_extracted_at=stamp, confirmed=override.confirmed, standing=mapfile.confirmed
+    )
     assets = AssetCollector()
     inherited_doc = cast(dict[str, Any], json.loads(config.inherited_rows.read_text()))
 

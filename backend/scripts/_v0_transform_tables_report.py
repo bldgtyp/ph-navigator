@@ -90,7 +90,7 @@ def report_columns(plans: list[TablePlan], report: Report) -> None:
                     ][:3]
             elif cp.kind in ("value", "link", "attachment") and not disposition:
                 disposition = "custom field" if cp.custom is not None else "built-in" if cp.slots else ""
-                if cp.spec is not None and cp.spec.promote:
+                if cp.spec is not None and cp.spec.promote and cp.source.is_computed:
                     disposition = "computed, promoted by map"
                     promoted.append(f"{plan.label} «{cp.source.name}» → {', '.join(s.key for s in cp.slots)}")
             conversions = "; ".join(filter(None, (describe(s.conversion) for s in cp.slots)))

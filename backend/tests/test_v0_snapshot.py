@@ -27,9 +27,11 @@ from scripts._v0_http import (
     V0Unhealthy,
     assert_template_is_read_only,
     build_v0_path,
+    download_host_allowed,
 )
 from scripts._v0_project_rows import V0Project, owned_total_checks, select_project_rows
 from scripts._v0_snapshot_files import (
+    AirtableTableState,
     ProjectManifest,
     SnapshotPaths,
     SnapshotStatus,
@@ -344,3 +346,36 @@ def test_size_guard_requires_a_records_pass_and_enforces_both_limits(tmp_path: P
     save_manifest(paths, manifest.model_copy(update={"declared_attachment_bytes": 101}))
     with pytest.raises(GuardError, match="budget"):
         check_attachment_budget(config, [project])
+
+
+@pytest.mark.parametrize(
+    ("url", "allowed"),
+    [
+        ("https://storage.googleapis.com/bucket/x.pdf", True),
+        ("https://dl.airtable.com/x.pdf", True),
+        ("https://v5.airtableusercontent.com/x.pdf", True),
+        ("https://evilstorage.googleapis.com/x.pdf", False),
+        ("https://notdl.airtable.com/x.pdf", False),
+        ("https://airtableusercontent.com.evil.test/x.pdf", False),
+        ("http://storage.googleapis.com/x.pdf", False),
+    ],
+)
+def test_download_hosts_match_exactly_or_as_a_dotted_subdomain(url: str, allowed: bool) -> None:
+    assert download_host_allowed(url) is allowed
+
+
+def test_extractor_status_fields_accept_only_their_listed_values() -> None:
+    state = {"table_key": "K", "v0_table_row_id": 1}
+    assert AirtableTableState.model_validate({**state, "status": "fetched"}).status == "fetched"
+    with pytest.raises(ValueError, match="status"):
+        AirtableTableState.model_validate({**state, "status": "done"})
+    manifest = ProjectManifest(
+        bt_number="1",
+        v0_project_id=1,
+        first_extracted_at="t",
+        last_run_at="t",
+        source_dump=SourceDump(filename="d", sha256="s", alembic_version=None),
+        airtable="linked",
+    ).model_dump()
+    with pytest.raises(ValueError, match="airtable"):
+        ProjectManifest.model_validate({**manifest, "airtable": "maybe"})

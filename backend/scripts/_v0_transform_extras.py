@@ -75,6 +75,24 @@ def _parse_date(text: str) -> str | None:
     return None
 
 
+def _step_number(value: object) -> float | None:
+    """The current step as a number, whether the cell holds text (``"4"``) or a number (``4``, ``4.0``)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return float(value)
+    try:
+        return float(str(value).strip())
+    except ValueError:
+        return None
+
+
+def _date_key(text: object) -> tuple[bool, str]:
+    """Sort key for a model file's date: parsed dates in calendar order, after any it cannot parse."""
+    parsed = _parse_date(str(text)) if text else None
+    return (parsed is not None, parsed or str(text or ""))
+
+
 def _config_rows(snap: Snapshot, cmap: ConfigTableMap) -> tuple[str, str, list[AirtableRecord]] | None:
     keys = snap.table_key_by_id
     for table in snap.schema:
@@ -104,7 +122,7 @@ def build_status_and_project(
             section = str(record.fields.get(cmap.section_column, "")).strip()
             value = record.fields.get(cmap.value_column)
             if section == cmap.status_section and key == cmap.current_step_key:
-                current = float(value) if isinstance(value, str) and value.strip().isdigit() else None
+                current = _step_number(value)
             elif (
                 section == cmap.status_section
                 and key.startswith(cmap.step_prefix)
@@ -157,7 +175,7 @@ def build_status_and_project(
             report.not_migrated.append(
                 NotMigrated(source=f"«{name}» rows {', '.join(unused)}", records=len(unused), reason="no target field")
             )
-    return items, _project_meta(snap, cmap, config_values, override, report)
+    return items, _project_meta(snap, cmap, found[1] if found else "", config_values, override, report)
 
 
 def _flag_inherited_config(
@@ -194,7 +212,12 @@ def _flag_inherited_config(
 
 
 def _project_meta(
-    snap: Snapshot, cmap: ConfigTableMap | None, config: dict[str, str], override: MapOverride, report: Report
+    snap: Snapshot,
+    cmap: ConfigTableMap | None,
+    table_name: str,
+    config: dict[str, str],
+    override: MapOverride,
+    report: Report,
 ) -> ProjectMeta:
     v0 = snap.project
     owner = next((u.username for u in snap.users if u.id == v0.owner_id), None)
@@ -216,13 +239,14 @@ def _project_meta(
             picked[key] = chosen
             report.apply(
                 "Project metadata",
-                f"Project {key}: V0 has «{v0_value}», Airtable CONFIG has «{other}». Which one?",
+                f"Project {key}: V0 has «{v0_value}», Airtable «{table_name}» has «{other}». Which one?",
                 f"«{chosen}» (map-override.json: project.{key})",
             )
         elif other is not None and other != v0_value:
             report.decide(
                 "Project metadata",
-                f"Project {key}: V0 has «{v0_value}», Airtable CONFIG has «{other}». Which one? (V0 used for now)",
+                f"Project {key}: V0 has «{v0_value}», Airtable «{table_name}» has «{other}». "
+                "Which one? (V0 used for now)",
                 key=f"project:{key}",
             )
     if override.project.client is None:
@@ -256,7 +280,7 @@ def build_model_files(
     if table is None:
         return []
     records = snap.records(table.id) or []
-    dated = sorted(records, key=lambda r: (str(r.fields.get(hmap.date_column or "", "") or ""), r.id))
+    dated = sorted(records, key=lambda r: (*_date_key(r.fields.get(hmap.date_column or "")), r.id))
     latest = dated[-1].id if dated else None
     out: list[ModelFile] = []
     for record in dated:

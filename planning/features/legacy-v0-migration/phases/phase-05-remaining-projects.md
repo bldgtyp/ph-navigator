@@ -63,6 +63,10 @@ file, next to Ed's, and is revoked when his projects are done.
 
 ### 3.1 Fixes (one PR into the migration branch)
 
+**Implemented on branch `fix/v0-phase5-tool-fixes` (2026-12-09), not
+merged.** Evidence in STATUS.md, "Phase 5 §3.1 on branch". Open decisions
+across the 26 dry runs: 302 → 129.
+
 - The five tool follow-ups in STATUS.md "Known follow-ups in the tools",
   each with a reproducing test first.
 - The two review follow-ups from #132: a maps file from before #132 (no

@@ -207,7 +207,11 @@ on stubs, 4 more from the first review round failed before their fixes,
 ## Known follow-ups in the tools (before Phase 5)
 
 Found by the simplify review on 2026-12-02; none changes the pilot's
-output. Each needs a reproducing test before it is fixed.
+output. **All five fixed on branch `fix/v0-phase5-tool-fixes`** (Phase 5
+§3.1; pull request into the migration branch, not merged), each with a
+test that failed first. The real snapshots hold every current-step value
+as text and every model-file date in ISO form, so no project's status
+items or latest model file change.
 
 - A status table whose current-step value is stored as a number, not text,
   would mark every step as not done.
@@ -220,6 +224,32 @@ output. Each needs a reproducing test before it is fixed.
 - Extractor status fields are plain strings with the allowed values in
   comments; the download-host check accepts lookalike subdomains of two
   allowlisted hosts.
+
+## Phase 5 §3.1 on branch (2026-12-09)
+
+- The two #132 review follow-ups are covered by tests and needed no fix:
+  a maps file without a `steps` list rebuilds every map from the project;
+  a break in the second status-item batch (lost or landed) creates each
+  item once. Known limit, tested: a partly landed second batch stops the
+  load, and `--resume` does not add to a non-empty status list; that case
+  needs a hand fix. No project has more than 50 status items.
+- Standing answers (Phase 5 §4.1): the default map now carries a
+  `confirmed` block (decision key → answer; a project's override still
+  wins), promotes every computed column that has a built-in target, sends
+  thermal-bridge drawings to the datasheet slot, holds the heat-pump
+  derive and data-type rules, and lists the no-target tables under D-5.
+  Engine: the default-level `confirmed` block, table rules an override
+  repeats run once, and a promote line on a stored column is not reported
+  as a promotion.
+- Pilot rebuilt: every bundle file except the report is byte-identical;
+  the report differs only in wording.
+- Dry run of the 26 after the change: open decisions 302 → 129; no table's
+  row count changed. Still asked per project: assembly exterior
+  conditions, catalog misses, project name, the DHW tank/heater split,
+  project metadata conflicts outside the approved table (number, Phius
+  number, Dropbox link), paired equipment on the older single-table
+  heat-pump layout, and tables that may have a target (heater and
+  heat-pump variants, the Wave C window tables until §3.2).
 
 ## Known gaps between transform and target (found by the PR B review)
 

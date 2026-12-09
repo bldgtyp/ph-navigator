@@ -165,6 +165,9 @@ class MapFile(_Strict):
     not_migrated: list[NotMigratedRule] = Field(default_factory=list)
     config_table: ConfigTableMap | None = None
     hbjson_table: HbjsonTableMap | None = None
+    # Standing answers: decision key → the answer every project gets unless its
+    # override answers the same key (MapOverride.confirmed wins).
+    confirmed: dict[str, str] = Field(default_factory=dict)
 
 
 class CatalogAliases(_Strict):
@@ -343,6 +346,7 @@ class Report(_Strict):
     decisions: list[Decision] = Field(default_factory=list)
     applied: list[AppliedDecision] = Field(default_factory=list)
     confirmed: dict[str, str] = Field(default_factory=dict, exclude=True)
+    standing: dict[str, str] = Field(default_factory=dict, exclude=True)
     totals: list[TableTotal] = Field(default_factory=list)
     assembly_checks: list[AssemblyCheck] = Field(default_factory=list)
     aperture_checks: list[ApertureCheck] = Field(default_factory=list)
@@ -358,11 +362,12 @@ class Report(_Strict):
     def decide(
         self, topic: str, question: str, detail: str = "", items: list[str] | None = None, key: str = ""
     ) -> None:
-        """Raise a decision, or record it as applied when the override answers its key."""
+        """Raise a decision, or record it as applied when the override or the default map answers its key."""
         key = key or topic
-        if key in self.confirmed:
-            self.apply(topic, question, f"{self.confirmed[key]} (map-override.json: confirmed[{key!r}])", items)
-            return
+        for answers, source in ((self.confirmed, "map-override.json"), (self.standing, "default-map.json")):
+            if key in answers:
+                self.apply(topic, question, f"{answers[key]} ({source}: confirmed[{key!r}])", items)
+                return
         self.decisions.append(Decision(key=key, topic=topic, question=question, detail=detail, items=items or []))
 
     def apply(self, topic: str, question: str, applied: str, items: list[str] | None = None) -> None:

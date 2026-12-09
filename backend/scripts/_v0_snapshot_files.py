@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from pydantic import BaseModel, Field
 
@@ -198,7 +198,7 @@ class Failure(BaseModel):
 class AirtableTableState(BaseModel):
     table_key: str
     v0_table_row_id: int
-    status: str = "pending"  # pending | fetched | failed | skipped
+    status: Literal["pending", "fetched", "failed", "skipped"] = "pending"
     http_status: int | None = None
     record_count: int | None = None
     attachment_refs: int | None = None
@@ -229,7 +229,7 @@ class ProjectManifest(BaseModel):
     first_extracted_at: str
     last_run_at: str
     source_dump: SourceDump
-    airtable: str  # linked | not_linked
+    airtable: Literal["linked", "not_linked"]
     v0_row_counts: dict[str, int] = Field(default_factory=dict)
     airtable_tables: list[AirtableTableState] = Field(default_factory=list)
     declared_attachment_count: int = 0
