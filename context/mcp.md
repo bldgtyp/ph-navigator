@@ -349,7 +349,12 @@ draft or etag.
   `refresh`.
 
 Validation failures on these tools return `validation_error` / `fatal` with
-`details.errors` entries prefixed by their field path (`items.1.title: ...`).
+`details.errors` entries prefixed by their field path (`items.1.title: ...`,
+`changes.state: ...`). The structured arguments (`cert_programs`, `items`,
+`asset_ids`, `changes`) publish their list or object type in the tool's input
+schema, but the server accepts any JSON value for them, so a wrong container
+type returns this envelope rather than a plain-text argument error. Scope is
+checked before the arguments are validated.
 
 ### Envelope, Aperture, Assets, Climate, And HBJSON
 

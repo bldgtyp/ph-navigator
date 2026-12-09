@@ -351,13 +351,13 @@ def test_unexpected_completion_failure_does_not_abort_the_batch(
     [
         ("create_project", {"name": "X", "bt_number": "9100", "cert_programs": ["invalid"]}, "cert_programs.0"),
         ("create_status_items", {"items": ["not an object"]}, "items.0"),
-        ("update_status_item", {"item_id": "00000000-0000-0000-0000-000000000000", "changes": ["x"]}, ""),
+        ("update_status_item", {"item_id": "00000000-0000-0000-0000-000000000000", "changes": ["x"]}, "changes"),
         ("create_asset_upload_intents", {"items": [{"asset_kind": "nope"}]}, "items.0.asset_kind"),
         ("complete_asset_uploads", {"asset_ids": [5]}, "asset_ids.0"),
         # Wrong container types, one per structured argument.
         ("create_project", {"name": "X", "bt_number": "9101", "cert_programs": {}}, "cert_programs"),
         ("create_status_items", {"items": {}}, "items"),
-        ("update_status_item", {"item_id": "00000000-0000-0000-0000-000000000000", "changes": 5}, ""),
+        ("update_status_item", {"item_id": "00000000-0000-0000-0000-000000000000", "changes": 5}, "changes"),
         ("create_asset_upload_intents", {"items": None}, "items"),
         ("complete_asset_uploads", {"asset_ids": 5}, "asset_ids"),
     ],
@@ -382,6 +382,49 @@ async def test_registered_tools_return_validation_envelope_for_malformed_argumen
     error = json.loads(str(excinfo.value).removeprefix(f"Error executing tool {tool}: "))
     assert error["code"] == "validation_error"
     assert any(message.startswith(path) for message in error["details"]["errors"])
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("create_project", {"name": "X", "bt_number": "9102", "cert_programs": {}}),
+        ("create_status_items", {"items": {}}),
+        ("update_status_item", {"item_id": "00000000-0000-0000-0000-000000000000", "changes": 5}),
+        ("create_asset_upload_intents", {"items": None}),
+        ("complete_asset_uploads", {"asset_ids": 5}),
+    ],
+)
+async def test_scope_is_checked_before_malformed_arguments(
+    tool: str,
+    arguments: dict[str, object],
+    clean_mcp_tables: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = signed_in_client()
+    project_id = cast(str, create_project(client)["id"])
+    _use_user_token(client, monkeypatch, ["project:read", "asset:read"])
+    server = build_mcp_server(allow_env_token=True)
+    if tool != "create_project":
+        arguments = {"project_id": project_id, **arguments}
+
+    with pytest.raises(ToolError, match="mcp_scope_insufficient"):
+        await server.call_tool(tool, arguments)
+
+
+@pytest.mark.anyio
+async def test_load_path_tools_publish_their_argument_types() -> None:
+    tools = {tool.name: tool.inputSchema["properties"] for tool in await build_mcp_server().list_tools()}
+
+    assert tools["create_project"]["cert_programs"]["type"] == "array"
+    assert tools["create_project"]["cert_programs"]["items"] == {"enum": ["phi", "phius"], "type": "string"}
+    for tool in ("create_status_items", "create_asset_upload_intents"):
+        assert tools[tool]["items"]["type"] == "array"
+        assert tools[tool]["items"]["items"]["type"] == "object"
+        assert (tools[tool]["items"]["minItems"], tools[tool]["items"]["maxItems"]) == (1, 50)
+    assert tools["complete_asset_uploads"]["asset_ids"]["type"] == "array"
+    assert tools["complete_asset_uploads"]["asset_ids"]["items"] == {"type": "string"}
+    assert tools["update_status_item"]["changes"]["type"] == "object"
 
 
 def test_unexpected_intent_failure_does_not_abort_the_batch(
@@ -686,5 +729,5 @@ def test_update_status_item_rejects_null_on_required_field(
 
     error = _error(excinfo)
     assert error["code"] == "validation_error"
-    assert cast(dict[str, list[str]], error["details"])["errors"] == [f"{field}: may be omitted but not null"]
+    assert cast(dict[str, list[str]], error["details"])["errors"] == [f"changes.{field}: may be omitted but not null"]
     assert client.get(f"/api/v1/projects/{project_id}/status-items").json()["items"][0]["title"] == "Keep"
