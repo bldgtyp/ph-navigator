@@ -29,6 +29,9 @@ flow. The page:
   libraries;
 - labels `catalog:read` as **Read the shared material, frame, and glazing
   libraries**;
+- labels the opt-in `project:create` as **Create new projects owned by your
+  account**, and adds to the approval note that the agent can create projects
+  without asking again;
 - shows a prominent warning when the account has tenant-wide
   `projects.access.all` reach and the grant includes `project:read`;
 - permits exactly one **Approve** or **Deny** decision while the request is
