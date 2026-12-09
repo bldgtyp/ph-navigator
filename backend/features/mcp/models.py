@@ -8,14 +8,22 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from features.assets.models import AssetRow
 from features.project_status.models import StatusItemPublic
 from features.projects.models import ProjectSummary, ProjectVersionPublic
 
-McpScope = Literal["project:read", "project:write", "asset:read", "asset:write", "catalog:read"]
+McpScope = Literal["project:read", "project:write", "asset:read", "asset:write", "catalog:read", "project:create"]
 McpRecoverability = Literal["retry", "refresh", "reauthenticate", "forbidden", "fatal"]
 McpDeviceAuthorizationStatus = Literal["pending", "approved", "denied", "expired", "redeemed"]
 READ_ONLY_SCOPES: tuple[McpScope, ...] = ("project:read",)
+# The default "full" grant used by `phn_login` and the local-dev token script.
+# It deliberately excludes the opt-in scopes below: a caller must name them.
 ALL_MCP_SCOPES: tuple[McpScope, ...] = ("project:read", "project:write", "asset:read", "asset:write", "catalog:read")
+# Scopes valid only on user-scoped tokens and only when requested by name.
+# `project:create` lets an agent create projects owned by its issuer; it is
+# refused on project-scoped tokens (service check plus a DB CHECK).
+USER_TOKEN_ONLY_SCOPES: tuple[McpScope, ...] = ("project:create",)
+GRANTABLE_USER_SCOPES: tuple[McpScope, ...] = ALL_MCP_SCOPES + USER_TOKEN_ONLY_SCOPES
 
 
 class McpTokenGrantRequest(BaseModel):
@@ -196,6 +204,56 @@ class McpStatusItemListEnvelope(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[StatusItemPublic]
+
+
+class McpItemError(BaseModel):
+    """Per-item failure in a batch tool result; same fields as the error envelope."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    message: str
+    details: dict[str, object] = Field(default_factory=dict)
+
+
+class McpAssetUploadIntentResult(BaseModel):
+    """One upload intent. ``duplicate_of`` set means ``asset`` is the existing
+    same-hash row: read ``asset.upload_status`` to tell a finished duplicate
+    (``uploaded``) from a pending or failed one; no ``upload_url`` is minted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    index: int
+    ok: bool
+    asset: AssetRow | None = None
+    upload_url: str | None = None
+    expires_at: datetime | None = None
+    duplicate_of: str | None = None
+    error: McpItemError | None = None
+
+
+class McpAssetUploadIntentsEnvelope(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[McpAssetUploadIntentResult]
+    partial_failure: bool
+
+
+class McpAssetUploadCompletionResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    index: int
+    asset_id: str
+    ok: bool
+    asset: AssetRow | None = None
+    error: McpItemError | None = None
+
+
+class McpAssetUploadCompletionsEnvelope(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[McpAssetUploadCompletionResult]
+    partial_failure: bool
 
 
 class McpDocumentEnvelope(BaseModel):

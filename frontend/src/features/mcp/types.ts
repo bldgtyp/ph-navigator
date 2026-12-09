@@ -3,7 +3,8 @@ export type McpScope =
   | "project:write"
   | "asset:read"
   | "asset:write"
-  | "catalog:read";
+  | "catalog:read"
+  | "project:create";
 
 export type McpTokenRecord = {
   id: string;

@@ -22,6 +22,7 @@ from features.auth.models import UserPublic
 from features.auth.service import client_ip, now_utc, user_agent
 from features.mcp import repository
 from features.mcp.models import (
+    USER_TOKEN_ONLY_SCOPES,
     McpDeviceAuthorizationApprovedPoll,
     McpDeviceAuthorizationDecision,
     McpDeviceAuthorizationDeniedPoll,
@@ -162,6 +163,14 @@ def issue_token(
 ) -> McpTokenIssueResponse:
     """Create a project-scoped bearer token and return its plaintext once."""
     user = require_editor_user(access)
+    user_only = [scope for scope in payload.scopes if scope in USER_TOKEN_ONLY_SCOPES]
+    if user_only:
+        raise api_error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "mcp_scope_user_token_only",
+            "These scopes can only be granted to a user-scoped agent token.",
+            {"scopes": user_only},
+        )
     plaintext = generate_plaintext_token()
     with transaction() as conn:
         row = repository.insert_token(

@@ -122,6 +122,18 @@ def project_access_for_user(user: UserPublic, project: ProjectSummary, mode: Pro
     return ProjectAccess(project_id=project.id, mode=mode, principal=principal, project=project)
 
 
+def user_may_reach_project(user: UserPublic, project_id: UUID) -> bool:
+    """Whether ``user`` could open ``project_id`` (owner or all-project reach).
+
+    For callers that must not disclose a project outside the user's reach,
+    such as an MCP conflict error naming the project that holds a number.
+    """
+    with connection() as conn:
+        principal = build_user_principal(conn, user)
+        project_row = repository.get_project_by_id_including_deleted(conn, project_id)
+    return project_row is not None and _may_reach_project(principal, project_row)
+
+
 def require_project_view_access(project_id: UUID, request: Request) -> ProjectAccess:
     return require_project_access(project_id, request, "view")
 
