@@ -87,10 +87,14 @@ def merged_table_maps(mapfile: MapFile, override: MapOverride) -> list[TableMap]
                 update = patch.model_dump(exclude_unset=True)
                 tmap.columns[name] = base.model_copy(update=update) if base is not None else patch
             if (options := override.table_options.get(selector)) is not None:
-                # An override may repeat a default rule (the pilot's predate the defaults): run each once.
+                # Rules fill empty fields only, so the first rule wins: the project's go first. An
+                # override may repeat a default rule (the pilot's predate the defaults): run each once.
                 mine = tmap.options
-                mine.derive_links.extend(d for d in options.derive_links if d not in mine.derive_links)
-                mine.set_fields.extend(f for f in options.set_fields if f not in mine.set_fields)
+                mine.derive_links = [
+                    *options.derive_links,
+                    *(d for d in mine.derive_links if d not in options.derive_links),
+                ]
+                mine.set_fields = [*options.set_fields, *(f for f in mine.set_fields if f not in options.set_fields)]
     return maps
 
 

@@ -113,7 +113,7 @@ def report_columns(plans: list[TablePlan], report: Report) -> None:
             "Computed columns",
             "Promote Airtable computed columns into stored fields?",
             "promoted; the stored value is Airtable's computed value, unit-converted like a stored column "
-            '(map-override.json: columns → {"promote": true})',
+            '(map: columns → {"promote": true})',
             items=promoted,
         )
     if all_lost:

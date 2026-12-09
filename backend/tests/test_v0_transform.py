@@ -578,6 +578,15 @@ def _config_table(config: TransformConfig, current: object) -> None:
     _edit_json(config.maps_dir / "default-map.json", config_table=CONFIG_MAP)
 
 
+@pytest.mark.parametrize("current", ["nan", float("inf"), True])
+def test_a_current_step_that_is_not_a_finite_number_marks_nothing_done(
+    config: TransformConfig, current: object
+) -> None:
+    _config_table(config, current)
+    items = cast(list[dict[str, Any]], build_bundle(config, BT).files["status_items.json"])
+    assert {i["state"] for i in items} == {"todo"}
+
+
 @pytest.mark.parametrize("current", [2, 2.0, "2"])
 def test_a_numeric_current_step_marks_the_steps_up_to_it_done(config: TransformConfig, current: object) -> None:
     _config_table(config, current)
@@ -594,6 +603,8 @@ def test_the_latest_model_file_is_chosen_by_date_not_by_text(config: TransformCo
     records = [
         {"id": rec("s"), "fields": {"DISPLAY_NAME": "September", "DATE": "9/1/2025"}},
         {"id": rec("o"), "fields": {"DISPLAY_NAME": "October", "DATE": "10/1/2025"}},
+        {"id": rec("a"), "fields": {"DISPLAY_NAME": "October 2", "DATE": "2025-10-02T10:00:00.000Z"}},
+        {"id": rec("u"), "fields": {"DISPLAY_NAME": "Late Sept", "DATE": "2025-09-30T12:00:00-04:00"}},
     ]
     _add_table(config, "tblHbjson0000001", "HBJSON", fields, records)
     hbjson_map = {
@@ -604,7 +615,7 @@ def test_the_latest_model_file_is_chosen_by_date_not_by_text(config: TransformCo
     }
     _edit_json(config.maps_dir / "default-map.json", hbjson_table=hbjson_map)
     files = cast(list[dict[str, Any]], build_bundle(config, BT).files["hbjson_files.json"])
-    assert [f["display_name"] for f in files if f["load"]] == ["October"]
+    assert [f["display_name"] for f in files if f["load"]] == ["October 2"]  # a datetime beats a plain date
 
 
 def test_an_unresolved_link_is_listed_once_when_a_single_link_field_has_several(config: TransformConfig) -> None:
@@ -663,3 +674,12 @@ def test_table_options_repeated_by_the_override_run_once() -> None:
     override = MapOverride(table_options={"VENTS": options.model_copy(deep=True)})
     merged = merged_table_maps(mapfile, override)[0].options
     assert (merged.derive_links, merged.set_fields) == ([derive], [rule])
+
+
+def test_an_override_rule_fills_a_field_before_a_conflicting_default_rule() -> None:
+    source = SourceMatch(table_name="VENTS")
+    default = TableOptions(set_fields=[SetField(field="model", value="DEFAULT", if_any=["airflow_rate_m3h"])])
+    mapfile = MapFile(tables=[TableMap(source=source, target="ventilators", options=default)])
+    mine = SetField(field="model", value="MINE", if_any=["airflow_rate_m3h"])
+    override = MapOverride(table_options={"VENTS": TableOptions(set_fields=[mine])})
+    assert [r.value for r in merged_table_maps(mapfile, override)[0].options.set_fields] == ["MINE", "DEFAULT"]

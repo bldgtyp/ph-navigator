@@ -7,7 +7,8 @@ files rather than document content.
 
 from __future__ import annotations
 
-from datetime import datetime
+import math
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -76,21 +77,30 @@ def _parse_date(text: str) -> str | None:
 
 
 def _step_number(value: object) -> float | None:
-    """The current step as a number, whether the cell holds text (``"4"``) or a number (``4``, ``4.0``)."""
-    if isinstance(value, bool):
+    """The current step as a finite number, whether the cell holds text (``"4"``) or a number (``4``, ``4.0``)."""
+    if isinstance(value, bool) or value is None:
         return None
-    if isinstance(value, int | float):
-        return float(value)
     try:
-        return float(str(value).strip())
+        number = float(value) if isinstance(value, int | float) else float(str(value).strip())
     except ValueError:
         return None
+    return number if math.isfinite(number) else None
+
+
+def _moment(text: str) -> datetime | None:
+    """A model file's date as a naive UTC datetime: ISO dates and datetimes first, then the other formats."""
+    try:
+        moment = datetime.fromisoformat(text.strip())
+    except ValueError:
+        parsed = _parse_date(text)
+        return datetime.fromisoformat(parsed) if parsed else None
+    return moment.astimezone(UTC).replace(tzinfo=None) if moment.tzinfo else moment
 
 
 def _date_key(text: object) -> tuple[bool, str]:
     """Sort key for a model file's date: parsed dates in calendar order, after any it cannot parse."""
-    parsed = _parse_date(str(text)) if text else None
-    return (parsed is not None, parsed or str(text or ""))
+    moment = _moment(str(text)) if text else None
+    return (moment is not None, moment.isoformat() if moment else str(text or ""))
 
 
 def _config_rows(snap: Snapshot, cmap: ConfigTableMap) -> tuple[str, str, list[AirtableRecord]] | None:
@@ -230,6 +240,7 @@ def _project_meta(
         "phius_dropbox_url": v0.phius_dropbox_url,
     }
     picked: dict[str, str | None] = dict(v0_values)
+    where = f"Airtable «{table_name}»" if table_name else "Airtable (no configuration table)"
     sources: dict[str, dict[str, str | None]] = {}
     for key, v0_value in v0_values.items():
         other = from_config.get(key)
@@ -239,14 +250,13 @@ def _project_meta(
             picked[key] = chosen
             report.apply(
                 "Project metadata",
-                f"Project {key}: V0 has «{v0_value}», Airtable «{table_name}» has «{other}». Which one?",
+                f"Project {key}: V0 has «{v0_value}», {where} has «{other}». Which one?",
                 f"«{chosen}» (map-override.json: project.{key})",
             )
         elif other is not None and other != v0_value:
             report.decide(
                 "Project metadata",
-                f"Project {key}: V0 has «{v0_value}», Airtable «{table_name}» has «{other}». "
-                "Which one? (V0 used for now)",
+                f"Project {key}: V0 has «{v0_value}», {where} has «{other}». Which one? (V0 used for now)",
                 key=f"project:{key}",
             )
     if override.project.client is None:
