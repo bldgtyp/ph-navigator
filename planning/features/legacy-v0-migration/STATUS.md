@@ -175,13 +175,19 @@ output. Each needs a reproducing test before it is fixed.
 ## Known gaps between transform and target (found by the PR B review)
 
 Neither gives a false pass: the loader's read-back diff fails, but only
-after the project is created. Each needs a transform-side fix or a mapping
-decision before a project that has the case is loaded.
+after the project is created.
 
-- A blank room ceiling height is omitted by the transform; the target's
-  room replace fills 2.5 m.
-- A membrane layer thicker than 25 mm is snapped to 1 mm by the target's
-  material pick.
+- Manufacturer filters: the target sorts and de-duplicates the allow-list
+  case-insensitively and refuses one that strands a picked manufacturer;
+  the transform sorts with Python's default order. An order-only or
+  refused filter shows up late. Fix in the transform before Phase 5.
+- A bundle that uses the target's default frame or glazing anywhere but
+  first: the temporary window type adds the default first, so the project
+  rows come back in a different order (rows and references are right).
+
+Handled by the loader after review round 2: a blank room ceiling height
+(row tables are sent twice, so the defaults a replace fills on new rows are
+cleared) and a membrane layer's thickness (restored after the pick).
 
 ## Verification ledger
 
@@ -222,6 +228,7 @@ decision before a project that has the case is loaded.
 | 2026-12-09 | PR A merged | Squash-merged on Ed's instruction; CI green on `b68e9bd5`, merge state clean | `main` at `7769c49f`. `b68e9bd5` merged without review; the review pass is still owed |
 | 2026-12-09 | PR B loader, pilot into local dev | `scripts.v0_load` against a fresh local project, agent tools only (local user-scoped token for the fixture user, revoked after). Backend request log over the token setup, both runs and the read-back: apart from the token setup's login and token issue, every request is `POST /mcp/` | Pass: preflight clean; 132 files uploaded; draft diff 0 unexpected, 54 allowed (`synced_at` and `catalog_schema_version` on 20 frames and 7 glazings); every table count equal; no placeholder id left; 21 of 21 assembly R and 36 of 36 window U equal the report (tolerances 1e-4 m²K/W, 5e-4 W/m²K); 8 status items equal, undated done item kept undated. About 14 s, 127 tool calls |
 | 2026-12-09 | Saved pilot version | Saved as "V0 import" by the loader (`--save-as`, local only); independent read-back of the active version through agent tools | Source `version`, no draft; 0 unexpected differences; counts equal; model file extracted (295 spaces); weather source attached; 132 assets |
-| 2026-12-09 | PR B loader tests | 19 focused tests (27 after the first review round) on a synthetic bundle and a fake MCP server: full round trip, call order, preflight lists every problem and writes nothing, refused number, no save outside a loopback API, failed verification never saves, status dates, upload duplicates, remap, diff allow-list, table order, option lists, batching | Pass |
+| 2026-12-09 | PR B loader tests | 19 focused tests (34 after two review rounds) on a synthetic bundle and a fake MCP server: full round trip, call order, preflight lists every problem and writes nothing, refused number, no save outside a loopback API, failed verification never saves, status dates, upload duplicates, remap, diff allow-list, table order, option lists, batching | Pass |
 | 2026-12-09 | PR B backend gate | `make ci-backend` on the branch: format, lint, boundary check, type check, migrations, full suite | Pass; 2,105 passed, 7 skipped |
 | 2026-12-09 | PR B review round 1 | Codex (gpt-6.2-sol) on the loader commit: 8 P1, 9 P2, 1 P3. Fixed: catalog rows merging into one pick, bytes re-hashed before PUT, model file must extract, full-manifest preflight, token shape and https for remote APIs, no environment proxy, null-on-both-sides and non-finite checks, truncated catalog searches, MCP reply timeout, paths inside the snapshot folder, status items in batches of 50, link cycles in preflight, upload batches capped by size, spec failure rule. Declined: room ceiling height and membrane thickness (listed above; caught by the diff). Pilot re-run on a fresh local project after the fixes | Pass: 0 unexpected, 54 allowed, counts equal, computed and status checks equal, model file extracted |
+| 2026-12-09 | PR B review round 2 | Codex (gpt-6.2-sol) on `7238ca8a`: 7 P1, 7 P2. Fixed: null manufacturer filters, symbolic ids with `-` and `_`, one weather file required and its source checked, row tables replayed so new-row defaults do not stick, membrane thickness restored, status items paired by created id, oversized assemblies in preflight, stale evidence cleared, omitted computed values and duplicate names fail, bare API origin, unreadable files listed, project number trimmed. Declined: default-product order and filter canonical order (listed above; caught by the diff). Pilot re-run on a fresh local project | Pass: 0 unexpected, 54 allowed, counts equal, computed, status, model and weather checks equal |

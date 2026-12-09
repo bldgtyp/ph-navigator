@@ -156,9 +156,21 @@ where the build settles what the spec left open:
   tables, and two bundle rows that would merge into one pick. A truncated
   catalog search resolves a name only when it shows the bundle's own id.
 - **Verification.** Besides the diff, counts and computed values (null on
-  both sides matches; a non-finite value fails), the model file is read
-  once, which runs extraction, and must reach `success`. File bytes are
-  re-hashed right before each upload.
+  both sides matches; an omitted value, a duplicate name or a non-finite
+  value fails), the model file is read once, which runs extraction, and
+  must reach `success`, and the weather source must point at the uploaded
+  file. File bytes are re-hashed right before each upload. Evidence files
+  from an earlier run are deleted when a run starts.
+- **Assemblies.** "One batch" holds while the commands fit the server's
+  cap of 200; a larger envelope goes in several batches of whole
+  assemblies, and one assembly over the cap is a preflight problem. A
+  membrane layer's thickness is set again after its material pick, which
+  snaps it.
+- **Row tables are sent twice.** A replace fills defaults (a room's ceiling
+  height, select defaults) only on rows it adds; the second pass, once every
+  row id exists, keeps the bundle's blanks.
+- **One weather file.** Two distinct weather files on the loaded model
+  entry are a preflight problem.
 - **Evidence.** `load_diff.json`, `load_id_maps.json`, `load_checks.json`,
   `load_calls.json`, `load_result.json` and `load.log` are written to
   `--out-dir` (default: the bundle folder).

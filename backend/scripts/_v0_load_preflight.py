@@ -11,8 +11,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from scripts._v0_load_bundle import Bundle, BundleError, missing_references, row_tables, verify_files
+from scripts._v0_load_bundle import (
+    Bundle,
+    BundleError,
+    missing_references,
+    row_tables,
+    verify_files,
+    weather_files,
+)
 from scripts._v0_load_client import Phn
+from scripts._v0_load_envelope import membrane_materials, oversized_assemblies
 
 # Bundle table -> (catalog family label, MCP catalog read tool)
 CATALOG_SOURCES: tuple[tuple[str, str, str], ...] = (
@@ -101,6 +109,12 @@ async def run_preflight(phn: Phn, bundle: Bundle, bt_number: str) -> Preflight:
         result.problems.extend(shared_picks(tables.get(table, []), result.catalog_map, family))
     result.problems.extend(f"asset referenced but absent from the manifest: {m}" for m in missing_references(bundle))
     result.problems.extend(verify_files(bundle.assets, bundle.snapshot_root))
+    membranes = membrane_materials(tables.get("project_materials", []))
+    result.problems.extend(oversized_assemblies(tables.get("assemblies", []), membranes))
+    if len(weather := weather_files(bundle)) > 1:
+        result.problems.append(
+            f"{len(weather)} weather files on the loaded model entry {weather}; the project holds one"
+        )
     try:
         row_tables(bundle.document)
     except BundleError as exc:

@@ -52,6 +52,8 @@ class Credentials(BaseModel):
         url = urlparse(value)
         if url.scheme not in ("http", "https") or not url.hostname:
             raise ValueError("phn_api must be an http(s) origin")
+        if url.username or url.password or url.query or url.fragment or url.path not in ("", "/"):
+            raise ValueError("phn_api must be a bare origin (no credentials, path, query or fragment; value not shown)")
         if url.scheme == "http" and url.hostname not in LOOPBACK_HOSTS:
             raise ValueError("phn_api must use https unless it is a loopback address")
         return value

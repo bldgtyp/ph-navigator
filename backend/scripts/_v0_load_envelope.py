@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from features.catalogs.materials.models import MEMBRANE_CATEGORY_ID
 from features.project_document.envelope_models import FrameRef, GlazingRef
 from scripts._v0_load_bundle import Bundle, IdMaps, remap
 from scripts._v0_load_client import LoadError, Phn, body_of
@@ -27,8 +28,19 @@ SEGMENT_PHOTO_FIELDS = ("photo_asset_ids", "photo_status", "photo_not_required")
 SEGMENT_PHOTO_DEFAULTS: dict[str, Any] = {"photo_asset_ids": [], "photo_status": "needed", "photo_not_required": False}
 
 
-def assembly_commands(assembly: dict[str, Any]) -> list[dict[str, Any]]:
-    """Commands that rebuild one assembly with its own assembly, layer and segment ids."""
+def membrane_materials(materials: list[dict[str, Any]]) -> set[str]:
+    """Project materials in the membrane category, whose pick snaps a thick layer (the server's own rule)."""
+    return {m["id"] for m in materials if str(m.get("category") or "").strip().casefold() == MEMBRANE_CATEGORY_ID}
+
+
+def assembly_commands(
+    assembly: dict[str, Any], membranes: frozenset[str] | set[str] = frozenset()
+) -> list[dict[str, Any]]:
+    """Commands that rebuild one assembly with its own assembly, layer and segment ids.
+
+    Picking a membrane material snaps its layer's thickness, so such a layer gets its
+    bundle thickness back after the pick.
+    """
     aid = assembly["id"]
     first_layer = assembly["layers"][0]
     first_segment = first_layer["segments"][0]
@@ -90,17 +102,39 @@ def assembly_commands(assembly: dict[str, Any]) -> list[dict[str, Any]]:
                 cmds.append({"kind": "pick_project_material", **ref, "project_material_id": seg["project_material_id"]})
             if seg.get("use_site_notes"):
                 cmds.append({"kind": "update_segment_use_site_notes", **ref, "use_site_notes": seg["use_site_notes"]})
+        if any(seg.get("project_material_id") in membranes for seg in layer["segments"]):
+            cmds.append(
+                {
+                    "kind": "update_layer_thickness",
+                    "assembly_id": aid,
+                    "layer_id": layer["id"],
+                    "thickness_mm": layer["thickness_mm"],
+                }
+            )
     if assembly.get("air_barrier"):
         cmds.append({"kind": "set_assembly_air_barrier", "assembly_id": aid, "air_barrier": assembly["air_barrier"]})
     return cmds
 
 
-def assembly_batches(assemblies: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
-    """Whole assemblies packed into batches of at most ``MAX_COMMANDS`` commands."""
+def oversized_assemblies(assemblies: list[dict[str, Any]], membranes: set[str]) -> list[str]:
+    """Assemblies needing more commands than one batch holds (checked in preflight)."""
+    return [
+        f"assembly {a['id']} needs {n} commands, over the {MAX_COMMANDS} cap of one batch"
+        for a in assemblies
+        if (n := len(assembly_commands(a, membranes))) > MAX_COMMANDS
+    ]
+
+
+def assembly_batches(assemblies: list[dict[str, Any]], membranes: set[str] | None = None) -> list[list[dict[str, Any]]]:
+    """Whole assemblies packed into batches of at most ``MAX_COMMANDS`` commands.
+
+    The spec's "one batch" holds while the commands fit the server's cap; a larger
+    envelope goes in several batches, each a whole number of assemblies.
+    """
     batches: list[list[dict[str, Any]]] = []
     current: list[dict[str, Any]] = []
     for assembly in assemblies:
-        cmds = assembly_commands(assembly)
+        cmds = assembly_commands(assembly, membranes or set())
         if len(cmds) > MAX_COMMANDS:
             raise LoadError(f"assembly {assembly['id']} needs {len(cmds)} commands, over the {MAX_COMMANDS} cap")
         if len(current) + len(cmds) > MAX_COMMANDS:
@@ -150,7 +184,7 @@ async def load_materials(phn: Phn, bundle: Bundle, maps: IdMaps) -> None:
 
 async def load_assemblies(phn: Phn, bundle: Bundle, maps: IdMaps) -> int:
     assemblies = bundle.document["tables"]["assemblies"]
-    batches = assembly_batches(assemblies)
+    batches = assembly_batches(assemblies, membrane_materials(bundle.document["tables"]["project_materials"]))
     for batch in batches:
         await phn.envelope(batch)
     if rows := segment_photo_rows(remap(assemblies, maps)):
@@ -210,7 +244,8 @@ async def load_apertures(phn: Phn, bundle: Bundle, maps: IdMaps) -> None:
     )
     if cleanup:
         await phn.envelope(cleanup)
-    await phn.aperture({"kind": "setManufacturerFilters", **tables["manufacturer_filters"]})
+    if tables.get("manufacturer_filters") is not None:  # null keeps the target's initial null
+        await phn.aperture({"kind": "setManufacturerFilters", **tables["manufacturer_filters"]})
 
 
 def _minted(rows: list[dict[str, Any]], current: list[dict[str, Any]], maps: IdMaps) -> dict[str, str]:
@@ -232,6 +267,8 @@ __all__ = [
     "load_apertures",
     "load_assemblies",
     "load_materials",
+    "membrane_materials",
+    "oversized_assemblies",
     "pick_ref",
     "segment_photo_rows",
 ]

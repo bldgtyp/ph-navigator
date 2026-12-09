@@ -22,7 +22,10 @@ from features.project_document.options import option_list_key
 from features.project_document.tables.registry import get_table_contract, iter_table_contracts
 from scripts._v0_transform_targets import TARGET_BY_PATH, TARGET_TABLES, TargetTable
 
-SYMBOLIC = re.compile(r"\b(?:asset|pfrm|pglz)_sym_[A-Za-z0-9]+")
+SYMBOLIC = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:asset|pfrm|pglz)_sym_[A-Za-z0-9_-]+"
+)  # the transform's safe_token alphabet
+HASH_CHUNK = 1024 * 1024
 LINKED_RECORD = "linked_record"
 
 
@@ -131,18 +134,36 @@ def file_matches(asset: AssetEntry, data: bytes) -> bool:
     return len(data) == asset.size and hashlib.sha256(data).hexdigest() == asset.sha256
 
 
+def _file_matches_on_disk(asset: AssetEntry) -> bool:
+    if asset.path.stat().st_size != asset.size:
+        return False
+    digest = hashlib.sha256()
+    with asset.path.open("rb") as handle:
+        while chunk := handle.read(HASH_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest() == asset.sha256
+
+
 def verify_files(assets: list[AssetEntry], root: Path) -> list[str]:
     """Every manifest file sits inside the snapshot root and matches its size and hash. One problem per bad file."""
     problems: list[str] = []
     real_root = root.resolve()
     for a in assets:
-        if not a.path.resolve().is_relative_to(real_root):
-            problems.append(f"file path leaves the snapshot root: {a.symbolic_id} {a.path}")
-        elif not a.path.is_file():
-            problems.append(f"file missing: {a.symbolic_id} {a.path}")
-        elif not file_matches(a, a.path.read_bytes()):
-            problems.append(f"file differs from manifest (size or sha256): {a.symbolic_id} {a.path}")
+        try:
+            if not a.path.resolve().is_relative_to(real_root):
+                problems.append(f"file path leaves the snapshot root: {a.symbolic_id} {a.path}")
+            elif not a.path.is_file():
+                problems.append(f"file missing: {a.symbolic_id} {a.path}")
+            elif not _file_matches_on_disk(a):
+                problems.append(f"file differs from manifest (size or sha256): {a.symbolic_id} {a.path}")
+        except OSError as exc:
+            problems.append(f"file unreadable: {a.symbolic_id} {a.path} ({type(exc).__name__})")
     return problems
+
+
+def weather_files(bundle: Bundle) -> list[str]:
+    """Distinct weather files on the loaded model entries (the project holds one weather source)."""
+    return sorted({e["symbolic_asset_id"] for entry in model_files(bundle) for e in entry.get("epw", [])})
 
 
 def row_tables(document: dict[str, Any]) -> list[TargetTable]:
@@ -273,4 +294,5 @@ __all__ = [
     "table_envelope",
     "table_options",
     "verify_files",
+    "weather_files",
 ]

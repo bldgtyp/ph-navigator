@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -95,25 +96,27 @@ def _value_mismatch(want: Any, got: Any, tolerance: float) -> bool:
 
 
 def _check(
-    report_rows: list[dict[str, Any]], key: str, actual: dict[str, float | None], tolerance: float, label: str
+    report_rows: list[dict[str, Any]], key: str, actual: list[tuple[str, Any]], tolerance: float, label: str
 ) -> list[dict[str, Any]]:
-    """Mismatches by name. A name missing from either side is a mismatch, whatever its value."""
-    expected = {c["name"]: c.get(key) for c in report_rows}
+    """Mismatches by name. Each name must appear exactly once on each side with its value key present;
+    an omitted value is ``ABSENT``, never read as null."""
+    expected = [(c["name"], c[key] if key in c else ABSENT) for c in report_rows]
     out: list[dict[str, Any]] = []
-    for name in sorted(set(expected) | set(actual)):
-        if name not in expected or name not in actual:
-            out.append({"name": name, f"report_{key}": expected.get(name, ABSENT), label: actual.get(name, ABSENT)})
-        elif _value_mismatch(expected[name], actual[name], tolerance):
-            out.append({"name": name, f"report_{key}": expected[name], label: actual[name]})
-    return out
+    want_by, got_by = dict(expected), dict(actual)
+    for name, count in (Counter(n for n, _ in expected) + Counter(n for n, _ in actual)).items():
+        if count != 2 or name not in want_by or name not in got_by:
+            out.append({"name": name, f"report_{key}": want_by.get(name, ABSENT), label: got_by.get(name, ABSENT)})
+        elif _value_mismatch(want_by[name], got_by[name], tolerance):
+            out.append({"name": name, f"report_{key}": want_by[name], label: got_by[name]})
+    return sorted(out, key=lambda m: str(m["name"]))
 
 
-def check_assemblies(report: dict[str, Any], r_by_name: dict[str, float | None]) -> list[dict[str, Any]]:
+def check_assemblies(report: dict[str, Any], r_by_name: list[tuple[str, Any]]) -> list[dict[str, Any]]:
     """Mismatches between the target's R (construction, no films) and the report's ``new_r_si``."""
     return _check(report.get("assembly_checks", []), "new_r_si", r_by_name, R_TOLERANCE, "target_r")
 
 
-def check_apertures(report: dict[str, Any], u_by_name: dict[str, float | None]) -> list[dict[str, Any]]:
+def check_apertures(report: dict[str, Any], u_by_name: list[tuple[str, Any]]) -> list[dict[str, Any]]:
     """Mismatches between the target's window U-value and the report's ``new_u``."""
     return _check(report.get("aperture_checks", []), "new_u", u_by_name, U_TOLERANCE, "target_u")
 
@@ -140,6 +143,7 @@ def short(value: Any, limit: int = 200) -> Any:
 
 
 __all__ = [
+    "ABSENT",
     "ALLOWED",
     "Difference",
     "R_TOLERANCE",

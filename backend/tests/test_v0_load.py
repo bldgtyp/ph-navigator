@@ -30,8 +30,8 @@ from scripts._v0_load_bundle import (
     verify_files,
 )
 from scripts._v0_load_client import Credentials, LoadError, Phn, is_local_api, read_credentials
-from scripts._v0_load_diff import check_apertures, check_assemblies, deep_diff, split_allowed
-from scripts._v0_load_envelope import MAX_COMMANDS, assembly_batches
+from scripts._v0_load_diff import ABSENT, check_apertures, check_assemblies, deep_diff, split_allowed
+from scripts._v0_load_envelope import MAX_COMMANDS, assembly_batches, assembly_commands, membrane_materials
 from scripts._v0_load_preflight import resolve_by_name
 from scripts._v0_load_run import LoadOptions, LoadResult, Log, PreflightFailed, load
 from scripts._v0_transform_targets import TARGET_TABLES
@@ -282,6 +282,7 @@ class FakeServer:
         self.puts: list[tuple[str, bytes]] = []
         self.listing_hides_taken = False
         self.model_readable = True
+        self.weather_ref: str | None = None
         self.model_status = ""
 
     async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> _Result:
@@ -486,16 +487,22 @@ class FakeServer:
     def t_list_hbjson_files(self, _: dict[str, Any]) -> Any:
         return {"items": [{"id": "hbf_1", "extraction_status": self.model_status}]}
 
-    def t_attach_weather_source(self, _: dict[str, Any]) -> Any:
+    def t_attach_weather_source(self, args: dict[str, Any]) -> Any:
+        self.weather_ref = args["epw_asset_id"]
         return {}
 
     def t_create_status_items(self, args: dict[str, Any]) -> Any:
+        created = []
         for item in args["items"]:
             row = {**item, "id": self._mint("st")}
             if self.stamp_done_dates and item["state"] == "done" and item["completion_date"] is None:
                 row["completion_date"] = "2026-12-09"
-            self.status.append(row)
-        return {"items": self.status}
+            created.append(row)
+        self.status.extend(created)
+        return {"items": copy.deepcopy(created)}
+
+    def t_list_project_climate_sources(self, _: dict[str, Any]) -> Any:
+        return {"items": [{"kind": "weather", "ref": self.weather_ref}] if self.weather_ref else []}
 
     def t_update_status_item(self, args: dict[str, Any]) -> Any:
         row = next(s for s in self.status if s["id"] == args["item_id"])
@@ -817,7 +824,7 @@ def test_unreadable_model_file_fails_verification(bundle_dir: Path, tmp_path: Pa
     server.model_readable = False
     result = _run(server, bundle_dir, tmp_path)
     assert not result.passed
-    assert result.model_problems and "cannot be read" in result.model_problems[0]
+    assert result.file_problems and "cannot be read" in result.file_problems[0]
 
 
 def test_file_changed_after_preflight_is_not_uploaded(bundle_dir: Path, tmp_path: Path) -> None:
@@ -851,10 +858,12 @@ def test_computed_checks_match_nulls_and_reject_non_finite_values() -> None:
         "assembly_checks": [{"name": "A", "new_r_si": None}],
         "aperture_checks": [{"name": "W", "new_u": float("nan")}],
     }
-    assert check_assemblies(report, {"A": None}) == []
-    assert len(check_assemblies(report, {"A": 1.0})) == 1
-    assert len(check_assemblies(report, {})) == 1
-    assert len(check_apertures(report, {"W": 0.8})) == 1
+    assert check_assemblies(report, [("A", None)]) == []
+    assert len(check_assemblies(report, [("A", 1.0)])) == 1
+    assert len(check_assemblies(report, [])) == 1
+    assert len(check_assemblies(report, [("A", ABSENT)])) == 1  # an omitted value is not a null
+    assert len(check_assemblies(report, [("A", None), ("A", None)])) == 1  # each name exactly once
+    assert len(check_apertures(report, [("W", 0.8)])) == 1
 
 
 def test_credentials_refuse_a_malformed_token_or_a_plain_http_remote_api(tmp_path: Path) -> None:
@@ -866,3 +875,89 @@ def test_credentials_refuse_a_malformed_token_or_a_plain_http_remote_api(tmp_pat
     path.write_text(json.dumps({"phn_api": "http://api.example.com", "token": "tok"}))
     with pytest.raises(LoadError, match="https"):
         read_credentials(path)
+
+
+def test_bundle_without_manufacturer_filters_or_windows_loads(bundle_dir: Path, tmp_path: Path) -> None:
+    def edit(doc: dict[str, Any]) -> None:
+        doc["tables"].update(manufacturer_filters=None, apertures=[], project_frames=[], project_glazings=[])
+
+    _edit_bundle(bundle_dir, edit)
+    report = json.loads((bundle_dir / "report.json").read_text())
+    (bundle_dir / "report.json").write_text(json.dumps({**report, "aperture_checks": []}))
+    server = FakeServer()
+    assert _run(server, bundle_dir, tmp_path).passed
+    assert all(
+        a["command"]["kind"] != "setManufacturerFilters" for n, a in server.calls if n == "apply_aperture_command"
+    )
+
+
+def test_remap_covers_the_transform_id_alphabet() -> None:
+    maps = IdMaps(frames={"pfrm_sym_frame-01_a": "pfrm_1"})
+    assert remap({"frames": {"top": "pfrm_sym_frame-01_a"}}, maps) == {"frames": {"top": "pfrm_1"}}
+
+
+def test_two_weather_files_stop_in_preflight(bundle_dir: Path, tmp_path: Path) -> None:
+    files = json.loads((bundle_dir / "hbjson_files.json").read_text())
+    files[1]["epw"].append({"symbolic_asset_id": "asset_sym_aaa"})
+    (bundle_dir / "hbjson_files.json").write_text(json.dumps(files))
+    with pytest.raises(PreflightFailed) as caught:
+        _run(FakeServer(), bundle_dir, tmp_path)
+    assert any("2 weather files" in p for p in caught.value.problems)
+
+
+def test_status_items_sharing_an_order_index_keep_their_own_dates(bundle_dir: Path, tmp_path: Path) -> None:
+    items = [
+        {"title": "Dated", "state": "done", "completion_date": "2020-01-01", "description": None, "order_index": 1},
+        {"title": "Undated", "state": "done", "completion_date": None, "description": None, "order_index": 1},
+    ]
+    (bundle_dir / "status_items.json").write_text(json.dumps(items))
+    server = FakeServer()
+    server.stamp_done_dates = True
+    result = _run(server, bundle_dir, tmp_path)
+    assert result.status_mismatches == 0
+    assert {s["title"]: s["completion_date"] for s in server.status} == {"Dated": "2020-01-01", "Undated": None}
+
+
+def test_membrane_layer_gets_its_thickness_back_after_the_pick() -> None:
+    assembly = {
+        "id": "asm_m",
+        "name": "M",
+        "type": "wall",
+        "orientation": "first_layer_outside",
+        "exterior_condition": "outdoor_air",
+        "air_barrier": None,
+        "layers": [{"id": "lyr_m", "order": 0, "thickness_mm": 30.0, "segments": [_seg("seg_m", 0, "pmat_wrb")]}],
+    }
+    membranes = membrane_materials([{"id": "pmat_wrb", "category": " Membrane "}, {"id": "pmat_x", "category": "x"}])
+    cmds = assembly_commands(assembly, membranes)
+    assert cmds[-1] == {
+        "kind": "update_layer_thickness",
+        "assembly_id": "asm_m",
+        "layer_id": "lyr_m",
+        "thickness_mm": 30.0,
+    }
+    assert [c["kind"] for c in cmds].index("pick_project_material") < len(cmds) - 1
+
+
+def test_project_number_is_trimmed_and_a_retry_clears_old_evidence(bundle_dir: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "load_result.json").write_text('{"passed": true}')
+    server = FakeServer(taken=(NEW_BT,))
+    options = LoadOptions(api=LOCAL, bt_number=f"  {NEW_BT} ", out_dir=out)
+
+    async def put(url: str, data: bytes, content_type: str) -> int:
+        return 200
+
+    with pytest.raises(PreflightFailed, match="problem"):
+        asyncio.run(load(Phn(server), load_bundle(bundle_dir), options, put, Log(None)))
+    assert not (out / "load_result.json").exists()
+
+
+def test_api_origin_must_be_bare(tmp_path: Path) -> None:
+    path = tmp_path / "creds.json"
+    for api in ("https://user:pw@api.example.com", "https://api.example.com/?key=secret", "https://api.example.com/x"):
+        path.write_text(json.dumps({"phn_api": api, "token": "tok"}))
+        with pytest.raises(LoadError) as caught:
+            read_credentials(path)
+        assert "pw" not in str(caught.value) and "secret" not in str(caught.value)

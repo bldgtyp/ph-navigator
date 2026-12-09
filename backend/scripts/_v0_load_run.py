@@ -26,9 +26,11 @@ from scripts._v0_load_bundle import (
     row_tables,
     table_envelope,
     table_options,
+    weather_files,
 )
 from scripts._v0_load_client import LoadError, Phn, ToolError, body_of, is_local_api
 from scripts._v0_load_diff import (
+    ABSENT,
     R_TOLERANCE,
     U_TOLERANCE,
     check_apertures,
@@ -44,6 +46,7 @@ from scripts._v0_load_preflight import run_preflight
 
 STATUS_FIELDS = ("title", "state", "completion_date", "description", "order_index")
 STATUS_BATCH = 50  # create_status_items limit
+EVIDENCE_FILES = ("load_result.json", "load_diff.json", "load_id_maps.json", "load_checks.json", "load_calls.json")
 
 
 class PreflightFailed(LoadError):
@@ -70,7 +73,7 @@ class LoadResult:
     counts_equal: bool = False
     computed_mismatches: int = 0
     status_mismatches: int = 0
-    model_problems: list[str] = field(default_factory=list)
+    file_problems: list[str] = field(default_factory=list)
     files_uploaded: int = 0
     files_reused: int = 0
     passed: bool = False
@@ -99,6 +102,11 @@ def refuse_save_outside_local(options: LoadOptions) -> None:
 
 async def load(phn: Phn, bundle: Bundle, options: LoadOptions, put: PutBytes, log: Log) -> LoadResult:
     refuse_save_outside_local(options)
+    options.bt_number = options.bt_number.strip()  # the server stores it trimmed; check and compare the same value
+    if not options.bt_number:
+        raise LoadError("the project number is empty")
+    for name in EVIDENCE_FILES:  # a failed retry must not leave an earlier run's PASS evidence in place
+        (options.out_dir / name).unlink(missing_ok=True)
     result = LoadResult()
     maps = IdMaps()
 
@@ -140,7 +148,7 @@ async def load(phn: Phn, bundle: Bundle, options: LoadOptions, put: PutBytes, lo
     await load_apertures(phn, bundle, maps)
 
     await load_row_tables(phn, bundle, maps, log)
-    result.model_problems = await load_model_and_weather(phn, bundle, maps, log)
+    result.file_problems = await load_model_and_weather(phn, bundle, maps, log)
     result.status_mismatches = await load_status_items(phn, bundle, log)
 
     await verify(phn, bundle, maps, options, result, log)
@@ -160,6 +168,7 @@ async def load(phn: Phn, bundle: Bundle, options: LoadOptions, put: PutBytes, lo
 async def load_row_tables(phn: Phn, bundle: Bundle, maps: IdMaps, log: Log) -> None:
     doc_options = body_of(await phn.document())["single_select_options"]
     bundle_options = bundle.document["single_select_options"]
+    payloads: list[tuple[str, dict[str, Any]]] = []
     for table in row_tables(bundle.document):
         env = table_envelope(bundle.document, table)
         payload = {
@@ -168,11 +177,17 @@ async def load_row_tables(phn: Phn, bundle: Bundle, maps: IdMaps, log: Log) -> N
             "single_select_options": table_options(table, doc_options, bundle_options),
         }
         await phn.replace_table(table.name, payload)
+        payloads.append((table.name, payload))
         log(f"  {table.name}: {len(env['rows'])} rows")
+    # A replace fills defaults (a room's ceiling height, select defaults) only on rows it adds.
+    # Sending each payload again, once every row id exists, keeps the bundle's blanks blank.
+    for name, payload in payloads:
+        await phn.replace_table(name, payload)
+    log("  row tables replayed once their row ids exist")
 
 
 async def load_model_and_weather(phn: Phn, bundle: Bundle, maps: IdMaps, log: Log) -> list[str]:
-    """Link the model file and read it once, which runs extraction; attach the weather file. Returns model problems."""
+    """Link the model file and read it once (runs extraction); attach and check the weather file. Returns problems."""
     problems: list[str] = []
     for entry in model_files(bundle):
         for model in entry.get("hbjson", []):
@@ -193,12 +208,14 @@ async def load_model_and_weather(phn: Phn, bundle: Bundle, maps: IdMaps, log: Lo
             if status != "success":
                 problems.append(f"model file {entry['display_name']} extraction status {status!r}")
             log(f"model file {entry['display_name']}: extraction {status}")
-        for weather in entry.get("epw", [])[:1]:
-            await phn.call(
-                "attach_weather_source",
-                {"project_id": phn.project_id, "epw_asset_id": maps.assets[weather["symbolic_asset_id"]]},
-            )
-            log("weather source attached")
+    for weather in weather_files(bundle):  # preflight allows at most one
+        asset_id = maps.assets[weather]
+        await phn.call("attach_weather_source", {"project_id": phn.project_id, "epw_asset_id": asset_id})
+        sources = (await phn.call("list_project_climate_sources", {"project_id": phn.project_id})).get("items", [])
+        refs = [src.get("ref") for src in sources if src.get("kind") == "weather"]
+        if refs != [asset_id]:
+            problems.append(f"weather source points at {refs}, expected [{asset_id}]")
+        log("weather source attached")
     return problems
 
 
@@ -212,22 +229,24 @@ async def load_status_items(phn: Phn, bundle: Bundle, log: Log) -> int:
     if not bundle.status_items:
         return 0
     items = [status_payload(i) for i in bundle.status_items]
+    created_ids: list[str] = []
     for start in range(0, len(items), STATUS_BATCH):
         batch = items[start : start + STATUS_BATCH]
-        await phn.call("create_status_items", {"project_id": phn.project_id, "items": batch})
-    back = (await phn.call("list_status_items", {"project_id": phn.project_id}))["items"]
-    want = {i["order_index"]: i for i in items}
-    for got in back:
-        src = want.get(got["order_index"])
-        if src and src["completion_date"] is None and got.get("completion_date") is not None:
+        res = await phn.call("create_status_items", {"project_id": phn.project_id, "items": batch})
+        created_ids.extend(item["id"] for item in res["items"])
+    if len(created_ids) != len(items):
+        raise LoadError(f"created {len(created_ids)} status items for {len(items)} sent")
+    pairs = dict(zip(created_ids, items, strict=True))  # by created id: tied order_index values stay distinct
+    back = {b["id"]: b for b in (await phn.call("list_status_items", {"project_id": phn.project_id}))["items"]}
+    for item_id, src in pairs.items():
+        if src["completion_date"] is None and back.get(item_id, {}).get("completion_date") is not None:
             await phn.call(
                 "update_status_item",
-                {"project_id": phn.project_id, "item_id": got["id"], "changes": {"completion_date": None}},
+                {"project_id": phn.project_id, "item_id": item_id, "changes": {"completion_date": None}},
             )
-    back = (await phn.call("list_status_items", {"project_id": phn.project_id}))["items"]
-    by_order = {b["order_index"]: b for b in back}
-    mismatches = len(back) != len(items) or any(
-        by_order.get(i["order_index"], {}).get(k) != i[k] for i in items for k in STATUS_FIELDS
+    back = {b["id"]: b for b in (await phn.call("list_status_items", {"project_id": phn.project_id}))["items"]}
+    mismatches = set(back) != set(pairs) or any(
+        back[item_id].get(k) != src[k] for item_id, src in pairs.items() for k in STATUS_FIELDS
     )
     log(f"status items: {len(back)} created")
     return int(mismatches)
@@ -245,18 +264,18 @@ async def verify(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, r
     result.counts_equal = counts_expected == counts_actual
     result.allowed, result.unexpected = len(allowed), len(unexpected)
 
-    r_by_name: dict[str, float | None] = {}
+    r_by_name: list[tuple[str, Any]] = []
     for assembly in expected["tables"]["assemblies"]:
         thermal = await phn.call(
             "get_envelope_assembly_thermal", {**phn.ids, "assembly_id": assembly["id"], "source": "draft"}
         )
-        r_by_name[assembly["name"]] = thermal.get("r_construction_m2k_w")
+        r_by_name.append((assembly["name"], thermal.get("r_construction_m2k_w", ABSENT)))
     u_res = await phn.call("calculate_aperture_u_values", {**phn.ids, "source": "draft"})
     names = {a["id"]: a["name"] for a in expected["tables"]["apertures"]}
-    u_by_name = {
-        names.get(i.get("aperture_type_id", ""), i.get("aperture_type_id", "")): i.get("window_u_value_w_m2k")
+    u_by_name = [
+        (names.get(i.get("aperture_type_id", ""), i.get("aperture_type_id", "")), i.get("window_u_value_w_m2k", ABSENT))
         for i in _u_items(u_res)
-    }
+    ]
     computed = {
         "tolerances": {"r_m2k_w": R_TOLERANCE, "u_w_m2k": U_TOLERANCE},
         "assemblies": {"n": len(r_by_name), "mismatches": check_assemblies(bundle.report, r_by_name)},
@@ -269,7 +288,7 @@ async def verify(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, r
         and result.counts_equal
         and not result.computed_mismatches
         and not result.status_mismatches
-        and not result.model_problems
+        and not result.file_problems
     )
     out = options.out_dir
     _write(
@@ -284,12 +303,12 @@ async def verify(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, r
         },
     )
     _write(out / "load_id_maps.json", {"project_id": phn.project_id, "version_id": phn.version_id, **maps.as_json()})
-    _write(out / "load_checks.json", {**computed, "model_files": {"problems": result.model_problems}})
+    _write(out / "load_checks.json", {**computed, "model_and_weather": {"problems": result.file_problems}})
     _write(out / "load_calls.json", [c.__dict__ for c in phn.calls])
     log(
         f"diff: {len(unexpected)} unexpected, {len(allowed)} allowed; counts equal: {result.counts_equal}; "
         f"computed mismatches: {result.computed_mismatches}; status mismatches: {result.status_mismatches}; "
-        f"model problems: {len(result.model_problems)}"
+        f"model/weather problems: {len(result.file_problems)}"
     )
     for d in unexpected[:20]:
         log(f"  {d.path}: expected {short(d.expected)} got {short(d.actual)}")
