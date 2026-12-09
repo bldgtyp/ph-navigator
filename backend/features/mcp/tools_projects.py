@@ -287,7 +287,9 @@ def tool_update_status_item(
     parsed_item_id = parse_uuid(item_id, "item_id", ctx)
     token = current_token(ctx, allow_env_token)
     access = project_access_or_error(token, parsed_project_id, "project:write", ctx)
-    payload = validate_model_or_error(StatusItemUpdateRequest, changes, "Status item changes failed validation.", ctx)
+    payload = validate_model_or_error(
+        StatusItemUpdateRequest, changes, "Status item changes failed validation.", ctx, path="changes"
+    )
     # These columns are NOT NULL; REST lets an explicit null reach the database.
     if nulled := [
         key for key in _REQUIRED_STATUS_FIELDS if key in payload.model_fields_set and getattr(payload, key) is None
@@ -297,7 +299,7 @@ def tool_update_status_item(
             "Status item changes failed validation.",
             "fatal",
             ctx,
-            {"errors": [f"{key}: may be omitted but not null" for key in nulled]},
+            {"errors": [f"changes.{key}: may be omitted but not null" for key in nulled]},
         )
     try:
         return update_status_item(parsed_item_id, payload, access)
