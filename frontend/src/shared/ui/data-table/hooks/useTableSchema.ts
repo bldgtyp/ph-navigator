@@ -68,6 +68,9 @@ export type UseTableSchemaArgs = {
   coreFieldDefs?: TableFieldDef[] | null | undefined;
   customFields?: TableFieldDef[] | null | undefined;
   fieldOverlay?: TableFieldRenderOverlays | null;
+  // Dot-joined backend table path (`equipment.ervs`) that custom option lists
+  // are keyed under. Defaults to `tableKey`; nested tables must pass it.
+  optionNamespace?: string;
   // Namespaced single_select option lists keyed by their
   // `<table_path>.<field_id>` namespace key (e.g. `rooms.cf_abc123`).
   // When supplied, attached to custom single_select FieldDef entries.
@@ -88,8 +91,15 @@ const CUSTOM_FIELD_TYPE_TO_FIELD_TYPE: Record<CustomFieldType, FieldType> = {
 };
 
 export function useTableSchema(args: UseTableSchemaArgs): TableSchema {
-  const { fieldDefs, coreFieldDefs, customFields, fieldOverlay, singleSelectOptions, tableKey } =
-    args;
+  const {
+    fieldDefs,
+    coreFieldDefs,
+    customFields,
+    fieldOverlay,
+    singleSelectOptions,
+    tableKey,
+    optionNamespace,
+  } = args;
   const persistedFieldDefs = useMemo(
     () =>
       (fieldDefs ?? [...(coreFieldDefs ?? []), ...(customFields ?? [])]).map(
@@ -102,16 +112,18 @@ export function useTableSchema(args: UseTableSchemaArgs): TableSchema {
     () =>
       buildTableSchema({
         tableKey,
+        optionNamespace,
         fieldDefs: persistedFieldDefs,
         fieldOverlay,
         singleSelectOptions,
       }),
-    [fieldOverlay, persistedFieldDefs, singleSelectOptions, tableKey],
+    [fieldOverlay, optionNamespace, persistedFieldDefs, singleSelectOptions, tableKey],
   );
 }
 
 export function buildTableSchema(args: {
   tableKey: string;
+  optionNamespace?: string;
   fieldDefs: TableFieldDef[];
   fieldOverlay?: TableFieldRenderOverlays | null;
   singleSelectOptions?: Record<string, FieldOption[]> | null;
@@ -120,6 +132,7 @@ export function buildTableSchema(args: {
   return {
     fieldDefs: tableFieldDefsToFieldDefs({
       tableKey: args.tableKey,
+      optionNamespace: args.optionNamespace,
       fieldDefs,
       fieldOverlay: args.fieldOverlay,
       singleSelectOptions: args.singleSelectOptions,
@@ -151,6 +164,7 @@ function normalizeCompatTableFieldDef(fieldDef: TableFieldDef): TableFieldDef {
 
 export function tableFieldDefsToFieldDefs(args: {
   tableKey: string;
+  optionNamespace?: string;
   fieldDefs: readonly TableFieldDef[] | null | undefined;
   fieldOverlay?: TableFieldRenderOverlays | null;
   singleSelectOptions?: Record<string, FieldOption[]> | null;
@@ -158,6 +172,7 @@ export function tableFieldDefsToFieldDefs(args: {
   const persistedFieldDefs = args.fieldDefs ?? [];
   const optionsByFieldKey = buildOptionsByFieldKey(
     args.tableKey,
+    args.optionNamespace ?? args.tableKey,
     persistedFieldDefs,
     args.singleSelectOptions,
   );
@@ -166,15 +181,20 @@ export function tableFieldDefsToFieldDefs(args: {
   );
 }
 
+// Built-in lists are keyed by table name (`ventilators.status`); custom lists
+// by the backend table path (`equipment.ervs.cf_x`). The two only differ on
+// nested tables, which pass `optionNamespace`.
 function buildOptionsByFieldKey(
   tableKey: string,
+  optionNamespace: string,
   persistedFieldDefs: readonly TableFieldDef[],
   singleSelectOptions: Record<string, FieldOption[]> | null | undefined,
 ): Record<string, readonly FieldOption[]> {
   if (!singleSelectOptions) return {};
   const out: Record<string, readonly FieldOption[]> = {};
   for (const fieldDef of persistedFieldDefs) {
-    const namespacedKey = `${tableKey}.${fieldDef.field_key}`;
+    const prefix = fieldDef.origin === "custom" ? optionNamespace : tableKey;
+    const namespacedKey = `${prefix}.${fieldDef.field_key}`;
     const options = singleSelectOptions[fieldDef.field_key] ?? singleSelectOptions[namespacedKey];
     if (options) out[fieldDef.field_key] = options;
   }

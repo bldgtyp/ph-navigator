@@ -59,6 +59,7 @@ export type UseSliceTableControllerArgs<TSlice, TRow extends { id: string }, TPa
   accessMode: TableSliceAccessMode;
   versionLocked: boolean;
   tableKey: string;
+  optionNamespace?: string; // Backend table path (`equipment.ervs`) when it differs from tableKey.
   slice: TSlice; // Latest non-null slice after consumer loading/error guards.
   fieldDefs: TableFieldDef[] | null | undefined;
   fieldOverlay?: TableFieldRenderOverlays | null;
@@ -70,10 +71,8 @@ export type UseSliceTableControllerArgs<TSlice, TRow extends { id: string }, TPa
   activeRow: TRow | null; // Consumer-owned focused modal row, when any.
   replaceMutation: SliceTableReplaceMutation<TSlice, TPayload>;
   schemaMutation: SliceTableSchemaMutation<TSlice>;
-  // Returns a fresh slice from the network. Used by reload-draft and
-  // by the stale-draft conflict path. TanStack Query's observer refetch
-  // returns `{ data }`; the broader return type keeps modal/test callers
-  // with custom fetch shims compatible.
+  // Fresh slice from the network, for reload-draft and stale-draft conflicts. The broad
+  // return type admits TanStack's `{ data }` and modal/test callers' fetch shims.
   refetch: () => Promise<unknown>;
   // Column ids hidden on first load. Applied only when the user has no
   // saved view state for this table; subsequent toggles persist as
@@ -131,6 +130,7 @@ export function useSliceTableController<TSlice, TRow extends { id: string }, TPa
   }, [defaultHiddenColumnsKey]);
   const tableSchema = useTableSchema({
     tableKey,
+    optionNamespace: args.optionNamespace,
     fieldDefs,
     fieldOverlay,
     singleSelectOptions,

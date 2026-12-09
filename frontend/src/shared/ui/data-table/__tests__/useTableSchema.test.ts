@@ -216,6 +216,26 @@ describe("useTableSchema", () => {
     expect(result.current.fieldDefs[1]?.options?.[0]?.label).toBe("Paint");
   });
 
+  test("attaches custom single-select options on a nested table by table-path namespace", () => {
+    const { result } = renderHook(() =>
+      useTableSchema({
+        tableKey: "ventilators",
+        optionNamespace: "equipment.ervs",
+        fieldDefs: [
+          tableField("status", { origin: "built_in", field_type: "single_select" }),
+          tableField("cf_qa", { field_type: "single_select" }),
+        ],
+        singleSelectOptions: {
+          "ventilators.status": [{ id: "opt_1", label: "Needed", color: "#111111", order: 0 }],
+          "equipment.ervs.cf_qa": [{ id: "opt_2", label: "Basis", color: "#222222", order: 0 }],
+        },
+      }),
+    );
+
+    expect(result.current.fieldDefs[0]?.options?.[0]?.label).toBe("Needed");
+    expect(result.current.fieldDefs[1]?.options?.[0]?.label).toBe("Basis");
+  });
+
   test("fingerprint is stable across display-name changes", () => {
     const a = computeTableSchemaFingerprint([
       tableField("number", { origin: "built_in", display_name: "Number" }),
