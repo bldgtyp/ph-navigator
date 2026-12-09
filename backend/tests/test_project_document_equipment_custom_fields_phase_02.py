@@ -425,6 +425,20 @@ def test_custom_single_select_value_validates_against_table_path_option_list(
     assert rejected.status_code == 422, rejected.text
 
     payload[case.payload_key][0]["custom_values"]["cf_qa"] = "opt_qa_basis"
+    if case.table_key == "pumps":
+        # PumpsSliceOptions only admits `equipment.pumps.cf_*` extras.
+        label_key = "pumps.cf_qa"
+        payload["single_select_options"][label_key] = added.json()["single_select_options"][option_key]
+        foreign_key = client.put(
+            draft_table_url(project_id, version_id, case.table_key),
+            headers=mutation_headers(added.json()),
+            json=payload,
+        )
+        assert foreign_key.status_code == 422, foreign_key.text
+        del payload["single_select_options"][label_key]
+
+    # Echo the custom list back, as a GET -> PUT round trip does.
+    payload["single_select_options"][option_key] = added.json()["single_select_options"][option_key]
     write = client.put(
         draft_table_url(project_id, version_id, case.table_key),
         headers=mutation_headers(added.json()),
