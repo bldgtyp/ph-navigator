@@ -907,3 +907,43 @@ def test_excluded_window_units_are_left_out_and_copied_ones_are_listed(config: T
     rows = next(t for t in bundle.report.inherited if t.table == "«UNITS»").rows
     assert [(r.record_id, r.excluded) for r in rows] == [(rec("b"), True)]
     assert "airtable_windows:inherited" not in {d.key for d in bundle.report.decisions}  # nothing copied is built
+    mapped = next(d for d in bundle.report.decisions if d.key == "Inherited rows")
+    assert not any("UNITS" in item for item in mapped.items)  # the mapped tables' question leaves window units out
+
+
+def test_each_side_takes_its_own_frame_and_untileable_grids_are_excluded(config: TransformConfig) -> None:
+    sided = _unit("a", "A", 40, 30, rec("f"), "Turn")
+    sided["fields"]["F BOT"] = [rec("o")]
+    del sided["fields"]["F LEFT"]
+    units = [
+        sided,
+        _unit("b", "H/c1r1", 20, 30, rec("f"), None),  # column 2 starts at row 2: a hole at column 2, row 1
+        _unit("c", "H/c1r2", 20, 20, rec("f"), None),
+        _unit("d", "H/c2r2", 20, 20, rec("f"), None),
+        _unit("e", "D/c1r1", 20, 20, rec("f"), None),
+        _unit("g", "D/c1r1", 20, 20, rec("f"), None),  # the same position twice
+    ]
+    bundle = _windows(config, units, window_units_first_row="top")
+    frames = _types(bundle)["A"]["elements"][0]["frames"]
+    assert frames == {
+        "top": f"pfrm_sym_{rec('f')}",
+        "right": f"pfrm_sym_{rec('f')}",
+        "bottom": f"pfrm_sym_{rec('o')}",
+        "left": None,
+    }
+    items = next(d for d in bundle.report.decisions if d.key == "airtable_windows:excluded").items
+    assert items[0] == "«D» (2 units): two units at column 1, row 1"
+    assert items[1].startswith("«H» (3 units): ") and "not covered" in items[1] and "input_value" not in items[1]
+
+
+def test_airtable_window_checks_are_reported_apart_from_v0_comparisons(config: TransformConfig) -> None:
+    from scripts._v0_transform_report import render
+
+    bundle = _windows(config, [_unit("a", "A", 40, 30, rec("f"), None)])
+    check = next(c for c in bundle.report.aperture_checks if c.name == "A")
+    # Nothing to compare: flagged only for the calculator's own warning (the catalog glazing has no U-value).
+    assert check.v0_u is None and "built from Airtable" in check.note
+    assert check.flagged and "is incomplete" in check.note
+    assert "Window types within 0.5%: 0 of 0. 1 built from Airtable have no V0 value to compare." in render(
+        bundle.report
+    )

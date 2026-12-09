@@ -181,6 +181,8 @@ def check_apertures(doc: ProjectDocumentV1, env: EnvelopeResult, snap: Snapshot,
         terms = calculate_aperture_u_value_terms(entry, doc.tables)
         v0_u = v0.u_value_w_m2k if v0 is not None and v0.is_valid else None
         abs_diff, pct, flagged = _diff(v0_u, terms.window_u_value_w_m2k)
+        if v0_id is None:
+            flagged = bool(terms.warnings)  # built from Airtable: nothing to compare; flag only calculator warnings
         with_v0 = calculate_aperture_u_value_terms(entry, v0_tables).window_u_value_w_m2k
         if abs_diff and v0_u is not None and abs(with_v0 - v0_u) <= 5e-5:
             explained += 1

@@ -18,6 +18,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from pydantic import ValidationError
+
 from features.project_document.document import (
     ApertureElement,
     ApertureElementFrames,
@@ -68,6 +70,8 @@ class AirtableWindows:
     full: int = 0
     geometry_only: int = 0
     excluded_types: int = 0
+    # Copied units, for the report's inherited rows; added after the mapped tables raise their own question.
+    inherited: InheritedTable | None = None
 
 
 def _table(snap: Snapshot, source: Any) -> AirtableTable | None:
@@ -128,7 +132,7 @@ def _units(records: list[AirtableRecord], wmap: WindowUnitsMap) -> list[_Unit]:
 def _single(values: list[float], what: str) -> float:
     """One grid dimension; units that disagree cannot tile a rectangle, so their type is excluded."""
     first = values[0]
-    if any(abs(v - first) > SPAN_TOLERANCE_MM for v in values[1:]):
+    if max(values) - min(values) > SPAN_TOLERANCE_MM:
         raise ValueError(f"{what} differs between units ({', '.join(f'{v:g}' for v in values)} mm)")
     return first
 
@@ -283,6 +287,8 @@ def _element(unit: _Unit, span: Any, wmap: WindowUnitsMap, refs: _Refs | None) -
                 refs.several_links.append(f"«{unit.name}» {side}")
         links = _link(fields, wmap.glazing)
         glazing = symbolic_glazing_id(links[0]) if links else None
+        if len(links) > 1:
+            refs.several_links.append(f"«{unit.name}» glazing")
         glazing = glazing if glazing in refs.glazings else None
         operation = _operation(fields, wmap, refs.unknown_ops)
     row_span, column_span = span
@@ -373,9 +379,13 @@ def build_airtable_windows(
             heights, widths, spans = _grid(members, first_row)
             plan = _Planned(stem, members, heights, widths, spans)
             plan.entry(stem, wmap, None)  # the coverage check, before any product is resolved
+        except ValidationError as exc:
+            reason = "; ".join(str(err["msg"]) for err in exc.errors())[:300]
         except ValueError as exc:
-            text = str(exc)
-            reason = " ".join(text.split("\n")[1:3]).strip() if "validation error" in text else text
+            reason = str(exc)
+        else:
+            reason = ""
+        if reason:
             total.excluded.extend(Exclusion(source_id=u.record.id, reason=f"«{stem}»: {reason}") for u in members)
             excluded_items.append(f"«{stem}» ({len(members)} units): {reason}")
             result.excluded_types += 1
@@ -426,9 +436,9 @@ def build_airtable_windows(
             result.geometry_only += 1
     total.rows_out = len(planned)
     report.totals.append(total)
-    installs = sum(1 for r in records if _link(r.fields, wmap.install_columns))
+    installs = sum(1 for p in planned for u in p.members if _link(u.record.fields, wmap.install_columns))
     _report(result, first_row, multi_row, refs, installs, excluded_items, report)
-    _inherited(
+    result.inherited = _inherited(
         snap,
         units_table,
         every,
@@ -450,8 +460,8 @@ def _inherited(
     inherited_doc: dict[str, Any],
     wmap: WindowUnitsMap,
     report: Report,
-) -> None:
-    """Units identical to another project's: listed in the report's inherited rows, asked when any is built."""
+) -> InheritedTable | None:
+    """Units identical to another project's: returned for the inherited rows, asked when any is built."""
     flags = inherited_for(inherited_doc, snap.project.bt_number, units_table.id)
     rows = [
         InheritedRow(
@@ -464,8 +474,7 @@ def _inherited(
         if (flags.get(r.id) or {}).get("identical_in")
     ]
     if not rows:
-        return
-    report.inherited.append(InheritedTable(table=f"«{units_table.name}»", rows=rows))
+        return None
     loaded = [row for row in rows if row.record_id in built]
     if loaded:
         others = sorted({p for row in loaded for p in row.identical_in})
@@ -476,6 +485,7 @@ def _inherited(
             "exclude_records in map-override.json to leave them out)",
             key="airtable_windows:inherited",
         )
+    return InheritedTable(table=f"«{units_table.name}»", rows=rows)
 
 
 def _report(
