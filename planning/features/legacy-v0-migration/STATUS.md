@@ -1,6 +1,6 @@
 ---
 DATE: 2026-12-09
-TIME: 16:00 EST
+TIME: 11:00 EST
 STATUS: In progress
 AUTHOR: Claude (with Ed May)
 SCOPE: Current state, open decisions and verification ledger for the V0 migration.
@@ -19,8 +19,9 @@ agent tools plus the browser-session routes for the four things the agent
 surface cannot do. The saved document equals the bundle apart from two
 server-stamped fields on each picked frame and glazing. The spec for the
 new agent tools and the loader is in
-[`phases/phase-03-load-path.md`](phases/phase-03-load-path.md). No
-load-path code is written.
+[`phases/phase-03-load-path.md`](phases/phase-03-load-path.md). The agent
+tools are merged (PR A); the loader is implemented on a branch (PR B) and
+has loaded the pilot into local dev through agent tools only.
 
 All eighteen of the pilot report's decisions are answered and applied
 through the pilot's override file; the rebuilt bundle raises no open
@@ -36,8 +37,16 @@ version; the pull request's CI run is the check of record.
 PR A (the new agent tools,
 [#129](https://github.com/bldgtyp/ph-navigator/pull/129)) is merged to
 `main` as `7769c49f` (2026-12-09). Not deployed. The six answers below are
-applied and the bundle rebuilt (2026-12-09). Next: PR B (the loader) on the
-migration branch, then the local pilot through agent tools only.
+applied and the bundle rebuilt (2026-12-09).
+
+**PR B (the loader) is implemented on branch `feat/legacy-v0-loader`**
+(2026-12-09; pull request against the migration branch, not merged).
+`backend/scripts/v0_load.py` loads a bundle through agent tools only. The
+pilot loaded into a fresh local dev project, read back with no unexpected
+difference, and is saved there as the named version "V0 import"; project
+id and number are in the private ledger. Next: Ed opens that local project
+and reviews it against the mapping report (Phase 3 acceptance), and the
+owed review pass on `b68e9bd5`.
 
 ## Pilot decisions answered 2026-12-09
 
@@ -138,8 +147,12 @@ migration branch, then the local pilot through agent tools only.
 - The transform on any project other than the pilot.
 - Most of the production side of the D-4 comparison: read by a subagent
   through the read-only tools; two claims spot-checked.
-- The loader path with agent tools only: the spike used browser-session
-  routes for four steps.
+- The loader against production: it has run only against local dev. A
+  production run needs PR A deployed and a `project:create` credential.
+- The loader on any bundle other than the pilot. Paths the pilot does not
+  exercise (segment photo evidence, frame or glazing evidence different
+  from a fresh pick, several segments per layer, air barriers) are covered
+  by synthetic tests only.
 - A model file near the size cap: the pilot's largest is far below it.
 
 ## Known follow-ups in the tools (before Phase 5)
@@ -196,3 +209,7 @@ output. Each needs a reproducing test before it is fixed.
 | 2026-12-02 | PR A review | One adversarial pass before opening (nine items fixed); two Codex review cycles on the stronger model (two findings, then one; all fixed, every thread answered) | The last fix (`b68e9bd5`, wrong-container argument errors) landed after the second cycle and is unreviewed: it is owed one review pass before this packet is archived |
 | 2026-12-09 | Six pilot answers applied | Override file updated; the transform now lets a per-project table map replace the default one for the same source (one new test). Rebuilt bundle read back field by field | Valid; 0 open decisions; 4 assemblies carry the new exterior conditions; the 4 DHW rows are heaters with model, size, temperature, UEF, volts and phase; 20 of 20 bridges carry their drawing as a datasheet; ERV moisture recovery set; computed-value check unchanged (19 of 21, 36 of 36). Transform tests, lint, format, boundary and type checks pass; the full backend suite was not run (local test database down) |
 | 2026-12-09 | PR A merged | Squash-merged on Ed's instruction; CI green on `b68e9bd5`, merge state clean | `main` at `7769c49f`. `b68e9bd5` merged without review; the review pass is still owed |
+| 2026-12-09 | PR B loader, pilot into local dev | `scripts.v0_load` against a fresh local project, agent tools only (local user-scoped token for the fixture user, revoked after). Backend request log over the token setup, both runs and the read-back: apart from the token setup's login and token issue, every request is `POST /mcp/` | Pass: preflight clean; 132 files uploaded; draft diff 0 unexpected, 54 allowed (`synced_at` and `catalog_schema_version` on 20 frames and 7 glazings); every table count equal; no placeholder id left; 21 of 21 assembly R and 36 of 36 window U equal the report (tolerances 1e-4 m²K/W, 5e-4 W/m²K); 8 status items equal, undated done item kept undated. About 14 s, 127 tool calls |
+| 2026-12-09 | Saved pilot version | Saved as "V0 import" by the loader (`--save-as`, local only); independent read-back of the active version through agent tools | Source `version`, no draft; 0 unexpected differences; counts equal; model file extracted (295 spaces); weather source attached; 132 assets |
+| 2026-12-09 | PR B loader tests | 19 focused tests on a synthetic bundle and a fake MCP server: full round trip, call order, preflight lists every problem and writes nothing, refused number, no save outside a loopback API, failed verification never saves, status dates, upload duplicates, remap, diff allow-list, table order, option lists, batching | Pass |
+| 2026-12-09 | PR B backend gate | `make ci-backend` on the branch: format, lint, boundary check, type check, migrations, full suite | Pass; 2,105 passed, 7 skipped |

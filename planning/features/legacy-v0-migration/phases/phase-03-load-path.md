@@ -1,7 +1,7 @@
 ---
 DATE: 2026-12-02
 TIME: 23:10 EST
-STATUS: In progress — P3-1 and P3-2 accepted by Ed 2026-12-02; PR A implemented on branch (PR #129, not merged); PR B not started.
+STATUS: In progress — P3-1 and P3-2 accepted by Ed 2026-12-02; PR A merged (#129, 2026-12-09); PR B implemented on branch `feat/legacy-v0-loader` (2026-12-09, not merged).
 AUTHOR: Claude (with Ed May)
 SCOPE: Phase 3 of the V0 migration: the spike's findings, the new agent tools the loader needs, the loader, and how the work is split into pull requests.
 RELATED: ../README.md; ../PLAN.md §1.3 and §3; ../STATUS.md; context/mcp.md; context/technical-requirements/llm-mcp-schema.md
@@ -119,6 +119,40 @@ Rules:
 - **Credentials** come from the agent credential file the repository's own
   login command writes. The loader never prints or stores a token.
 
+### As built (PR B, 2026-12-09)
+
+`backend/scripts/v0_load.py` with private helpers `_v0_load_*.py`. Points
+where the build settles what the spec left open:
+
+- **Credentials.** An explicit `--credentials` file in the documented shape;
+  no default, so the everyday credential is never read. The token needs
+  `project:create`.
+- **Production detection.** Only a loopback API address counts as local;
+  every other address is treated as production, and `--save-as` there is
+  refused before any call.
+- **Number check.** The preflight check reads the projects the token can
+  see; `create_project`'s `bt_number_taken` is the hard guard.
+- **Catalog names.** Exact name only; with several exact matches the one
+  carrying the bundle's id wins, otherwise the name is reported as
+  ambiguous.
+- **Uploads.** Batches of 50 run intent, upload, completion in turn. A
+  same-hash file is reused only when its upload finished; a pending or
+  failed one stops the load naming the file (defect 3 in section 5).
+- **Option lists.** Each table's built-in lists come from the server's own
+  table request model, so a heat-pump leaf gets only the lists it owns.
+- **Table order.** Link targets first, from the declared sibling links and
+  each `linked_record` field definition.
+- **Status items.** An explicit null date is sent; a stamped date is
+  cleared if one still appears.
+- **No resume.** A failed run leaves its project; the next attempt takes a
+  new number. Section 3's "files the next run reuses" applies within one
+  project only, because duplicate detection is per project.
+- **Evidence.** `load_diff.json`, `load_id_maps.json`, `load_checks.json`,
+  `load_calls.json`, `load_result.json` and `load.log` are written to
+  `--out-dir` (default: the bundle folder).
+
+Pilot result: see the packet's verification ledger (2026-12-09).
+
 ## 4. Pull requests
 
 | PR | Branch from | Contents | Review |
@@ -152,8 +186,8 @@ field path, and two sibling tools that name the same parameter differently.
 
 - PR A merged with CI green; the tool inventory check passes.
 - The loader loads the pilot bundle into a fresh local project using agent
-  tools only, with no browser-session route.
+  tools only, with no browser-session route. **Done 2026-12-09** (PR B branch).
 - The read-back diff shows only the allowed differences; computed values
-  equal the bundle's report.
+  equal the bundle's report. **Done 2026-12-09.**
 - Ed has opened the local project and reviewed it against the mapping
   report.

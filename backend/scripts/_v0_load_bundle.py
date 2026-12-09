@@ -1,0 +1,260 @@
+"""Read a migration bundle and plan what the loader sends (migration Phase 3).
+
+Pure functions over the files ``v0_transform`` writes: no network, no writes.
+The loader remaps only the ids the bundle marks symbolic (project frames and
+glazings, which the server mints at pick time, and assets, minted at upload
+intent) plus catalog record ids, which differ between environments.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel
+
+from features.project_document.options import option_list_key
+from features.project_document.tables.registry import get_table_contract, iter_table_contracts
+from scripts._v0_transform_targets import TARGET_BY_PATH, TARGET_TABLES, TargetTable
+
+SYMBOLIC = re.compile(r"\b(?:asset|pfrm|pglz)_sym_[A-Za-z0-9]+")
+LINKED_RECORD = "linked_record"
+
+
+class BundleError(Exception):
+    """The bundle cannot be loaded as written."""
+
+
+@dataclass(frozen=True)
+class AssetEntry:
+    symbolic_id: str
+    asset_kind: str
+    mime_type: str
+    original_filename: str
+    sha256: str
+    size: int
+    path: Path
+
+
+@dataclass
+class Bundle:
+    directory: Path
+    document: dict[str, Any]
+    project: dict[str, Any]
+    assets: list[AssetEntry]
+    status_items: list[dict[str, Any]]
+    hbjson_files: list[dict[str, Any]]
+    report: dict[str, Any]
+
+
+@dataclass
+class IdMaps:
+    """Bundle id -> target id. ``catalog`` maps catalog record ids across environments."""
+
+    catalog: dict[str, str] = field(default_factory=dict)
+    frames: dict[str, str] = field(default_factory=dict)
+    glazings: dict[str, str] = field(default_factory=dict)
+    assets: dict[str, str] = field(default_factory=dict)
+
+    def as_json(self) -> dict[str, dict[str, str]]:
+        return {"catalog": self.catalog, "frames": self.frames, "glazings": self.glazings, "assets": self.assets}
+
+
+def _read(directory: Path, name: str) -> Any:
+    path = directory / name
+    if not path.is_file():
+        raise BundleError(f"bundle file missing: {path}")
+    return json.loads(path.read_text())
+
+
+def load_bundle(directory: Path, snapshot_root: Path | None = None) -> Bundle:
+    """Read the bundle. ``assets.json``'s relative snapshot root resolves against the bundles folder's parent."""
+    assets_file = _read(directory, "assets.json")
+    root = snapshot_root or directory.resolve().parent.parent / assets_file["snapshot_root"]
+    assets = [
+        AssetEntry(
+            symbolic_id=a["symbolic_id"],
+            asset_kind=a["asset_kind"],
+            mime_type=a["mime_type"],
+            original_filename=a["original_filename"],
+            sha256=a["sha256"],
+            size=a["size"],
+            path=root / a["snapshot_path"],
+        )
+        for a in assets_file["assets"]
+    ]
+    return Bundle(
+        directory=directory,
+        document=_read(directory, "document.json"),
+        project=_read(directory, "project.json"),
+        assets=assets,
+        status_items=_read(directory, "status_items.json"),
+        hbjson_files=_read(directory, "hbjson_files.json"),
+        report=_read(directory, "report.json"),
+    )
+
+
+def model_files(bundle: Bundle) -> list[dict[str, Any]]:
+    """The model-file entries marked for load (the latest one, by the transform's choice)."""
+    return [f for f in bundle.hbjson_files if f.get("load")]
+
+
+def asset_plan(bundle: Bundle) -> list[AssetEntry]:
+    """Files to upload (decision P3-3): those a row or the model slot references, the loaded model and weather file."""
+    wanted = set(SYMBOLIC.findall(json.dumps(bundle.document)))
+    for entry in model_files(bundle):
+        wanted |= {h["symbolic_asset_id"] for h in entry.get("hbjson", [])}
+        wanted |= {e["symbolic_asset_id"] for e in entry.get("epw", [])}
+    wanted = {w for w in wanted if w.startswith("asset_sym_")}
+    plan = [a for a in bundle.assets if a.symbolic_id in wanted]
+    missing = wanted - {a.symbolic_id for a in plan}
+    if missing:
+        raise BundleError(f"document references assets absent from the manifest: {sorted(missing)}")
+    return plan
+
+
+def verify_files(plan: list[AssetEntry]) -> list[str]:
+    """Every planned file exists with the manifest's size and hash. Returns one problem per bad file."""
+    problems: list[str] = []
+    for a in plan:
+        if not a.path.is_file():
+            problems.append(f"file missing: {a.symbolic_id} {a.path}")
+            continue
+        data = a.path.read_bytes()
+        if len(data) != a.size or hashlib.sha256(data).hexdigest() != a.sha256:
+            problems.append(f"file differs from manifest (size or sha256): {a.symbolic_id} {a.path}")
+    return problems
+
+
+def row_tables(document: dict[str, Any]) -> list[TargetTable]:
+    """FieldDef row tables in dependency order: every link target loads before the table linking to it.
+
+    Edges come from the server's declared sibling links (``dependent_links``) and from
+    each bundle field definition of type ``linked_record``. Ties keep the registry order.
+    """
+    order = list(TARGET_TABLES.values())
+    deps: dict[str, set[str]] = {t.name: set() for t in order}
+    for contract in iter_table_contracts():
+        target = TARGET_BY_PATH.get(tuple(contract.table_path or ()))
+        for link in contract.dependent_links:
+            dependent = TARGET_BY_PATH.get(tuple(link.dependent_table_path))
+            if target and dependent and dependent is not target:
+                deps[dependent.name].add(target.name)
+    for t in order:
+        for fdef in table_envelope(document, t).get("field_defs", []):
+            if fdef.get("field_type") != LINKED_RECORD:
+                continue
+            target = TARGET_BY_PATH.get(tuple((fdef.get("config") or {}).get("target_table_path") or ()))
+            if target is None:
+                raise BundleError(f"{t.name}.{fdef.get('field_key')} links to an unknown table")
+            if target is not t:
+                deps[t.name].add(target.name)
+    done: list[TargetTable] = []
+    pending = list(order)
+    while pending:
+        ready = [t for t in pending if deps[t.name] <= {d.name for d in done}]
+        if not ready:
+            raise BundleError(f"link cycle between tables: {sorted(t.name for t in pending)}")
+        done.append(ready[0])
+        pending.remove(ready[0])
+    return done
+
+
+def table_envelope(document: dict[str, Any], table: TargetTable) -> dict[str, Any]:
+    node: Any = document["tables"]
+    for part in table.path:
+        node = node[part]
+    return node
+
+
+def custom_option_prefix(table: TargetTable) -> str:
+    return option_list_key(table.path, "cf_")
+
+
+def builtin_option_keys(table: TargetTable) -> list[str] | None:
+    """The built-in option-list keys the table's replace payload accepts, read from the server's request model.
+
+    ``None`` when the model types the lists as a plain mapping (no fixed key set).
+    """
+    model = get_table_contract(table.name).replace_request_model
+    field_info = model.model_fields.get("single_select_options") if model else None
+    options_model = field_info.annotation if field_info else None
+    if not (isinstance(options_model, type) and issubclass(options_model, BaseModel)):
+        return None
+    return [info.alias or name for name, info in options_model.model_fields.items()]
+
+
+def table_options(table: TargetTable, doc_options: dict[str, Any], bundle_options: dict[str, Any]) -> dict[str, Any]:
+    """Every option list the table owns, bundle values over the target's: the slice replaces them wholesale.
+
+    A partial set fails validation with no field names (spike Q7), and a heat-pump leaf
+    refuses a shared list it does not own, so the key set comes from the server's model.
+    """
+    keys = builtin_option_keys(table)
+    if keys is None:
+        keys = sorted({k for k in (*doc_options, *bundle_options) if k.startswith(table.label + ".")})
+    out = {
+        k: bundle_options[k] if k in bundle_options else doc_options[k]
+        for k in keys
+        if k in bundle_options or k in doc_options
+    }
+    prefix = custom_option_prefix(table)
+    out.update({k: v for k, v in bundle_options.items() if k.startswith(prefix)})
+    return out
+
+
+def remap(value: Any, maps: IdMaps) -> Any:
+    """Replace symbolic and catalog ids. A symbolic id with no target id is an error, never dropped."""
+    lookup = {**maps.frames, **maps.glazings, **maps.assets}
+
+    def walk(node: Any, key: str | None) -> Any:
+        if isinstance(node, dict):
+            return {k: walk(v, k) for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v, key) for v in node]
+        if isinstance(node, str):
+            if key == "catalog_record_id":
+                return maps.catalog.get(node, node)
+            if SYMBOLIC.fullmatch(node):
+                if node not in lookup:
+                    raise BundleError(f"no target id for {node}")
+                return lookup[node]
+        return node
+
+    return walk(value, None)
+
+
+def expected_document(bundle: Bundle, maps: IdMaps, bt_number: str) -> dict[str, Any]:
+    """The bundle document as the target should hold it after a faithful load."""
+    doc = remap(copy.deepcopy(bundle.document), maps)
+    doc["project"]["bt_number"] = bt_number
+    return doc
+
+
+def leftover_symbolic(value: Any) -> list[str]:
+    return sorted(set(SYMBOLIC.findall(json.dumps(value))))
+
+
+__all__ = [
+    "AssetEntry",
+    "Bundle",
+    "BundleError",
+    "IdMaps",
+    "asset_plan",
+    "builtin_option_keys",
+    "custom_option_prefix",
+    "expected_document",
+    "leftover_symbolic",
+    "load_bundle",
+    "model_files",
+    "remap",
+    "row_tables",
+    "table_envelope",
+    "table_options",
+    "verify_files",
+]

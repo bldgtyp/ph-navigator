@@ -101,16 +101,17 @@ cd backend && uv run python scripts/check_project_document_upgrade.py --db --fie
 
 ## Legacy V0 migration (one-off)
 
-Two offline-first tools move projects out of the legacy V0 app. Plan and
+Three tools move projects out of the legacy V0 app: two offline, one loader. Plan and
 status: `planning/features/legacy-v0-migration/`. Project identity, the V0
 address, snapshots, maps and bundles live only under gitignored
-`working/legacy-v0-migration/`; neither tool holds any of it.
+`working/legacy-v0-migration/`; no tool holds any of it.
 
 ```bash
 cd backend
 uv run python -m scripts.v0_snapshot extract --project <number> --stage records|full
 uv run python -m scripts.v0_snapshot report
 uv run python -m scripts.v0_transform build --project <number>
+uv run python -m scripts.v0_load --bundle <bundle dir> --credentials <file> [--bt-number <n>] [--save-as <name>]
 ```
 
 - `scripts.v0_snapshot` captures a read-only raw snapshot per project: V0 rows
@@ -123,3 +124,13 @@ uv run python -m scripts.v0_transform build --project <number>
   project metadata, an asset manifest, an id map and a mapping report. Column
   mappings come from private map files, not from the engine. Two builds of the
   same inputs are byte-identical.
+- `scripts.v0_load` loads one bundle into a new project through MCP agent
+  tools only (file bytes go to the signed upload URLs). It runs a no-write
+  preflight first (number free, every catalog name resolves in the target's
+  catalog, every file matches its hash), refuses a number already in use,
+  and ends at a draft: it saves a named version only with `--save-as` and
+  only against a loopback API. It reads the draft back and writes the diff
+  against the bundle, the id maps and the computed-value checks beside the
+  bundle. `--credentials` is an explicit credential file holding a
+  user-scoped token with `project:create`; it never defaults to the
+  everyday `~/.config/phn/credentials.json`.
