@@ -22,9 +22,9 @@ new agent tools and the loader is in
 [`phases/phase-03-load-path.md`](phases/phase-03-load-path.md). No
 load-path code is written.
 
-All eighteen of the pilot report's decisions are answered. Twelve are
-applied through the pilot's override file; the six answered on 2026-12-09
-(below) are not applied yet.
+All eighteen of the pilot report's decisions are answered and applied
+through the pilot's override file; the rebuilt bundle raises no open
+decisions.
 
 The backend CI job passed locally before the commit, with the new tests
 under the repository's own test setup. The frontend job, which this work
@@ -35,11 +35,9 @@ version; the pull request's CI run is the check of record.
 
 PR A (the new agent tools,
 [#129](https://github.com/bldgtyp/ph-navigator/pull/129)) is merged to
-`main` as `7769c49f` (2026-12-09). Not deployed. Next: apply the six pilot
-answers below to the override file (decision 5 needs transform support to
-route rows to a different target table), rebuild the bundle, then PR B
-(the loader) on the migration branch, then the local pilot through agent
-tools only.
+`main` as `7769c49f` (2026-12-09). Not deployed. The six answers below are
+applied and the bundle rebuilt (2026-12-09). Next: PR B (the loader) on the
+migration branch, then the local pilot through agent tools only.
 
 ## Pilot decisions answered 2026-12-09
 
@@ -196,4 +194,5 @@ output. Each needs a reproducing test before it is fixed.
 | 2026-12-02 | Custom single-select on equipment tables fails in the target | Reproduced in the spike project on one equipment table, through two write routes | Confirmed; rooms unaffected |
 | 2026-12-02 | PR A, new agent tools | Local `make ci` on the branch head: backend 2,053 passed; frontend one known workstation-only failure, build passes. GitHub CI on the last reviewed head: backend and frontend green | Implemented on branch; PR #129 open |
 | 2026-12-02 | PR A review | One adversarial pass before opening (nine items fixed); two Codex review cycles on the stronger model (two findings, then one; all fixed, every thread answered) | The last fix (`b68e9bd5`, wrong-container argument errors) landed after the second cycle and is unreviewed: it is owed one review pass before this packet is archived |
+| 2026-12-09 | Six pilot answers applied | Override file updated; the transform now lets a per-project table map replace the default one for the same source (one new test). Rebuilt bundle read back field by field | Valid; 0 open decisions; 4 assemblies carry the new exterior conditions; the 4 DHW rows are heaters with model, size, temperature, UEF, volts and phase; 20 of 20 bridges carry their drawing as a datasheet; ERV moisture recovery set; computed-value check unchanged (19 of 21, 36 of 36). Transform tests, lint, format, boundary and type checks pass; the full backend suite was not run (local test database down) |
 | 2026-12-09 | PR A merged | Squash-merged on Ed's instruction; CI green on `b68e9bd5`, merge state clean | `main` at `7769c49f`. `b68e9bd5` merged without review; the review pass is still owed |

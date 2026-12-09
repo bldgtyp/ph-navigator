@@ -73,7 +73,11 @@ class TablesResult:
 
 
 def merged_table_maps(mapfile: MapFile, override: MapOverride) -> list[TableMap]:
-    maps = [t.model_copy(deep=True) for t in [*mapfile.tables, *override.tables]]
+    # An override table whose source equals a default map's source replaces it,
+    # so one project can route a source table to a different target.
+    replaced = [t.source for t in override.tables]
+    defaults = [t for t in mapfile.tables if t.source not in replaced]
+    maps = [t.model_copy(deep=True) for t in [*defaults, *override.tables]]
     for tmap in maps:
         for selector in filter(None, (tmap.source.table_key, tmap.source.table_name)):
             for name, patch in override.columns.get(selector, {}).items():

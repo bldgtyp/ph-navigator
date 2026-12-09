@@ -16,7 +16,16 @@ import pytest
 from features.project_document.document import ProjectDocumentV1
 from scripts._v0_transform_build import Bundle, build_bundle, write_bundle
 from scripts._v0_transform_document import validate_document
-from scripts._v0_transform_models import Report, TransformConfig
+from scripts._v0_transform_models import (
+    ColumnSpec,
+    MapFile,
+    MapOverride,
+    Report,
+    SourceMatch,
+    TableMap,
+    TransformConfig,
+)
+from scripts._v0_transform_tables import merged_table_maps
 
 BT = "9999"
 STAMP = "2026-01-01T00:00:00+00:00"
@@ -506,3 +515,15 @@ def test_table_options_derive_a_unique_link_value_and_set_conditional_fields(bun
     assert first["custom_values"]["model"] == "STD" and "model" not in second["custom_values"]
     derive = next(a for a in bundle.report.applied if "derive notes" in a.question)
     assert derive.items == ["«ERV-2»: no candidates; left empty"]
+
+
+def test_override_table_with_the_same_source_replaces_the_default_map() -> None:
+    source = SourceMatch(table_key="DHW_TANKS", table_name="DHW TANKS")
+    mapfile = MapFile(tables=[TableMap(source=source, target="hot_water_tanks")])
+    override = MapOverride(
+        tables=[TableMap(source=source, target="hot_water_heaters")],
+        columns={"DHW_TANKS": {"MODEL": ColumnSpec(field="model")}},
+    )
+    maps = merged_table_maps(mapfile, override)
+    assert [m.target for m in maps] == ["hot_water_heaters"]
+    assert maps[0].columns["MODEL"].field == "model"
