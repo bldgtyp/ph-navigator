@@ -53,7 +53,10 @@ ran the same day and found one contract defect (below), so Phase 3 is
 complete apart from that fix. The fix,
 [#131](https://github.com/bldgtyp/ph-navigator/pull/131), is merged to
 `main` (2026-12-09), so Phase 3 is complete. #129 and #131 are deployed to
-production (2026-12-09, `bea03971`), the gate into Phase 4. Next: Phase 4 of #129 (Ed requests it separately), the gate
+production (2026-12-09, `bea03971`). **Phase 4: the pilot is loaded into
+production as an unsaved draft and verified (2026-12-09).** Next: Ed reviews
+the draft and saves it as a named version; then the project-create token is
+revoked and the loader follow-ups below are fixed before Phase 5 of #129 (Ed requests it separately), the gate
 into Phase 4.
 
 ## Pilot decisions answered 2026-12-09
@@ -163,6 +166,20 @@ into Phase 4.
   synthetic tests against a fake server, not by the real handlers.
 - A model file near the size cap: the pilot's largest is far below it.
 
+## Loader follow-ups from the production pilot (before Phase 5)
+
+- **A transport error after project creation loses the run's id maps.** The
+  production run broke on the client side at its first status-item call,
+  after 3 minutes of uploads; the request never reached the server, and
+  the same call succeeded when re-run. The loader writes its id maps only at
+  verify, so finishing needed a hand-built read-only verify. Fix: write the
+  maps as each step produces them, retry a call once on a transport error,
+  and add a verify-only mode for an existing draft.
+- **Errors inside the MCP session surface as `ExceptionGroup`.** The client's
+  task group wraps them, so the loader's `LoadError`/`ToolError` handling
+  never matches and every failure exits 3 with no detail. Unwrap the group
+  and keep the redaction.
+
 ## Known follow-ups in the tools (before Phase 5)
 
 Found by the simplify review on 2026-12-02; none changes the pilot's
@@ -244,3 +261,4 @@ cleared) and a membrane layer's thickness (restored after the pick).
 | 2026-12-09 | PR B review round 4 (final) | `main` merged into the migration branch so the PR shows the loader alone (12 files). Membrane thickness tested through the real envelope handlers (a 30 mm membrane keeps 30 mm; without the restore it fails at 1 mm). Codex (gpt-6.2-sol) on `870e1780`: 3 P1, 4 P2. Fixed: exact stored-value diff with booleans by type, U at four places (5e-5), one file per symbolic asset id, blank `--save-as` refused. Logged for before Phase 5: missing MIME type, blank model title and untrimmed project metadata, each failing after create rather than in preflight | Pilot's saved version re-diffed offline with the exact comparison: 0 unexpected, 54 allowed; the target's window calculator on the saved document against the report: 36 of 36 at 5e-5, largest difference 0.0. `make ci-backend`: 2,132 passed |
 | 2026-12-09 | Owed review of `b68e9bd5` (#129's unreviewed last commit) | Codex (gpt-6.2-sol), not posted (PR merged); the P1 re-checked by listing the built server's tools | **P1 confirmed:** `create_project.cert_programs`, both `items` arguments, `complete_asset_uploads.asset_ids` and `update_status_item.changes` publish no JSON type, so the input schema says "any value" where the contract says list or object; the tool-inventory check compares names only. Fix before the production deploy: keep the arguments permissive at runtime, publish the types with `WithJsonSchema`, and assert the shapes in `tools/list`. P2 (reviewer's word, not re-checked): malformed `changes` errors carry no `changes` path; no test sends malformed input with an under-scoped token |
 | 2026-12-09 | Production deploy of #129 and #131 | Deploy Production workflow dispatched from `main` on Ed's request (run 48396657112); only these two PRs were undeployed (production was at `9983adb7`). Migration 20261202_0015 changes two CHECK constraints only and has a downgrade, so no manual backup beyond PITR and the nightly dump | Run green. API `/api/v1/version` and web `/version.json` both `bea03971`; `/ready` 200 with `db: true`; www and v0 200. The migration ran (the service migrates before it starts). Not verified: the new tools in production's `tools/list`; checked at the first Phase 4 call, which needs a `project:create` token Ed approves |
+| 2026-12-09 | Phase 4: pilot loaded into production | D-6 freshness check first: every Airtable table the pilot reads (20 V0-route, 3 direct) re-read and compared record by record: 23 of 23 equal, so the bundle stood. Loader run with a user-scoped token holding `project:create` that Ed approved (separate credential file). It created the project and loaded everything through the weather source, then stopped on a client-side transport error before the status items (server logs: no error, and the request never arrived). Status-item step re-run alone: 8 created, 0 mismatches. Id maps rebuilt read-only (catalog by preflight, frames and glazings by catalog record, assets by SHA-256) and the loader's own verify run on the draft | Pass: 0 unexpected, 54 allowed; counts equal; 21 of 21 assemblies and 36 of 36 window types equal the report; status, model, weather and project metadata equal; 132 files attached. Draft unsaved; project id in the private ledger |
