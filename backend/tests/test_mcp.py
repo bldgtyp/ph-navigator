@@ -6,7 +6,7 @@ import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 import httpx
@@ -52,7 +52,7 @@ from tests.features.heat_pumps.test_heat_pumps import (
     outdoor_equip,
     seed_leaf_rows,
 )
-from tests.project_document_helpers import set_saved_version_schema
+from tests.project_document_helpers import field_defs_fingerprint, set_saved_version_schema
 
 ORIGIN = "http://localhost:5173"
 
@@ -1192,6 +1192,60 @@ def test_mcp_replace_table_accepts_get_table_rows_envelope(
 
     assert cast(list[dict[str, object]], replaced["rooms"])[0]["id"] == "rm_living"
     assert replaced["source"] == "draft"
+
+
+def test_mcp_replace_table_accepts_custom_single_select_value_on_nested_equipment_table(
+    clean_mcp_tables: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The option list lives under `equipment.heat_pumps.outdoor_equip.cf_qa`;
+    a row selecting one of its options must validate."""
+    client = signed_in_client()
+    project = create_project(client)
+    project_id = cast(str, project["id"])
+    version_id = cast(str, project["active_version_id"])
+    table_name = "heat_pumps_outdoor_equip"
+    table_url = f"/api/v1/projects/{project_id}/versions/{version_id}/draft/tables/{table_name}"
+    initial = client.get(table_url).json()
+    added = client.post(
+        f"{table_url}/custom-fields:mutate",
+        headers={"Origin": ORIGIN, "If-Match-Version": initial["version_etag"]},
+        json={
+            "kind": "addField",
+            "table_key": table_name,
+            "after": {
+                "field_key": "cf_qa",
+                "display_name": "QA State",
+                "field_type": "single_select",
+                "config": {},
+                "description": None,
+                "created_at": "2026-12-09T12:00:00Z",
+                "created_by": None,
+            },
+            "initial_options": [{"id": "opt_qa_basis", "label": "Basis", "color": "#0ea5e9", "order": 0}],
+            "expected_schema_fingerprint": field_defs_fingerprint(initial["field_defs"]),
+        },
+    )
+    assert added.status_code == 200, added.text
+    monkeypatch.setenv(
+        "PHN_MCP_TOKEN",
+        issue_mcp_token(client, project_id, scopes=["project:read", "project:write"]),
+    )
+    current = tool_get_table(project_id, version_id, table_name, cast(Context, None), allow_env_token=True)
+    rows_payload = cast(dict[str, object], current.rows)
+    rows_payload["rows"] = [{**outdoor_equip(), "custom_values": {"cf_qa": "opt_qa_basis"}}]
+
+    replaced = tool_replace_table(
+        project_id,
+        version_id,
+        table_name,
+        cast(Context, None),
+        allow_env_token=True,
+        rows=rows_payload,
+        draft_etag=current.draft_etag,
+    )
+
+    assert cast(list[dict[str, Any]], replaced["outdoor_equip"])[0]["custom_values"]["cf_qa"] == "opt_qa_basis"
 
 
 def test_mcp_replace_table_validation_failure_is_fatal(

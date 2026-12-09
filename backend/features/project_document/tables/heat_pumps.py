@@ -61,9 +61,8 @@ HEAT_PUMPS_INDOOR_UNITS_TABLE_NAME = "heat_pumps_indoor_units"
 
 # Built-in `status` option keys for all four heat-pump leaves. The leaf
 # table_path (e.g. `("equipment", "heat_pumps", "outdoor_equip")`) does not
-# match the flat `<table_label>.status` namespace the generic-table validator
-# resolves under, so these keys are registered explicitly in
-# `built_in_option_key_by_field_key`.
+# match the flat `<table_label>.status` key the option list is stored under,
+# so these keys are registered explicitly in `built_in_option_key_by_field_key`.
 HEAT_PUMPS_OUTDOOR_EQUIP_STATUS_OPTION_KEY = f"{HEAT_PUMPS_OUTDOOR_EQUIP_TABLE_NAME}.status"
 HEAT_PUMPS_INDOOR_EQUIP_STATUS_OPTION_KEY = f"{HEAT_PUMPS_INDOOR_EQUIP_TABLE_NAME}.status"
 HEAT_PUMPS_OUTDOOR_UNITS_STATUS_OPTION_KEY = f"{HEAT_PUMPS_OUTDOOR_UNITS_TABLE_NAME}.status"

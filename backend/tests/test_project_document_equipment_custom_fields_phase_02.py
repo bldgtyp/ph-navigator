@@ -15,6 +15,7 @@ from features.project_document.tables.electric_heaters import ELECTRIC_HEATERS_B
 from features.project_document.tables.fans import FANS_BUILT_IN_FIELD_KEYS
 from features.project_document.tables.hot_water_heaters import HOT_WATER_HEATERS_BUILT_IN_FIELD_KEYS
 from features.project_document.tables.hot_water_tanks import HOT_WATER_TANKS_BUILT_IN_FIELD_KEYS
+from features.project_document.tables.pumps import PUMPS_BUILT_IN_FIELD_KEYS
 from features.project_document.tables.registry import get_table_contract
 from features.project_document.tables.thermal_bridges import THERMAL_BRIDGES_BUILT_IN_FIELD_KEYS
 from features.project_document.tables.ventilators import VENTILATORS_BUILT_IN_FIELD_KEYS
@@ -25,6 +26,7 @@ from tests.test_project_document_electric_heaters import electric_heater_payload
 from tests.test_project_document_fans import fan_payload
 from tests.test_project_document_hot_water_heaters import hot_water_heater_payload
 from tests.test_project_document_hot_water_tanks import hot_water_tank_payload
+from tests.test_project_document_pumps import pump_payload
 from tests.test_project_document_thermal_bridges import thermal_bridge_payload
 from tests.test_project_document_ventilators import ventilator_payload
 
@@ -371,3 +373,92 @@ def test_phase_02_table_key_mismatch_still_rejects(clean_document_tables: None) 
     assert response.status_code == 422
     assert response.json()["error_code"] == "custom_field_invalid_field_id"
     assert response.json()["details"] == {"table_key": "fans", "path_table_name": "thermal_bridges"}
+
+
+SINGLE_SELECT_CASES: tuple[TableCase, ...] = (
+    *TABLE_CASES,
+    TableCase("pumps", "pumps", pump_payload, PUMPS_BUILT_IN_FIELD_KEYS),
+)
+
+
+@pytest.mark.parametrize("case", SINGLE_SELECT_CASES, ids=[case.table_key for case in SINGLE_SELECT_CASES])
+def test_custom_single_select_value_validates_against_table_path_option_list(
+    clean_document_tables: None,
+    case: TableCase,
+) -> None:
+    """A row may select an option of a custom single-select on a nested table.
+
+    Writers store the list under `<table_path>.<cf_*>` (e.g.
+    `equipment.ervs.cf_qa`); the validator must resolve it there too.
+    """
+    client = signed_in_client()
+    project = create_project(client)
+    project_id = project["id"]
+    version_id = project["active_version_id"]
+
+    initial = client.get(draft_table_url(project_id, version_id, case.table_key))
+    assert initial.status_code == 200
+    added = client.post(
+        mutate_table_url(project_id, version_id, case.table_key),
+        headers=mutation_headers(initial.json()),
+        json=add_field_mutation(
+            table_key=case.table_key,
+            fingerprint=field_defs_fingerprint(initial.json()["field_defs"]),
+            field_key="cf_qa",
+            display_name="QA State",
+            field_type=CustomFieldType.single_select,
+            initial_options=[{"id": "opt_qa_basis", "label": "Basis", "color": "#0ea5e9", "order": 0}],
+        ),
+    )
+    assert added.status_code == 200, added.text
+
+    payload = case.payload_factory()
+    payload["field_defs"] = added.json()["field_defs"]
+    payload[case.payload_key][0]["custom_values"]["cf_qa"] = "opt_qa_basis"
+    write = client.put(
+        draft_table_url(project_id, version_id, case.table_key),
+        headers=mutation_headers(added.json()),
+        json=payload,
+    )
+
+    assert write.status_code == 200, write.text
+    assert write.json()[case.payload_key][0]["custom_values"]["cf_qa"] == "opt_qa_basis"
+
+
+def test_built_in_converted_to_single_select_validates_on_nested_table(clean_document_tables: None) -> None:
+    """A mutable built-in converted to single_select has its options written
+    under `<table_path>.<field_key>` (`equipment.fans.manufacturer`); the
+    converted cells must validate against that list."""
+    client = signed_in_client()
+    project = create_project(client)
+    project_id = project["id"]
+    version_id = project["active_version_id"]
+
+    initial = client.get(draft_table_url(project_id, version_id, "fans"))
+    assert initial.status_code == 200
+    payload = fan_payload()
+    payload["field_defs"] = initial.json()["field_defs"]
+    payload["fans"][0]["custom_values"]["manufacturer"] = "Acme"
+    write = client.put(
+        draft_table_url(project_id, version_id, "fans"),
+        headers=mutation_headers(initial.json()),
+        json=payload,
+    )
+    assert write.status_code == 200, write.text
+
+    manufacturer = next(field for field in write.json()["field_defs"] if field["field_key"] == "manufacturer")
+    response = client.post(
+        mutate_table_url(project_id, version_id, "fans"),
+        headers=mutation_headers(write.json()),
+        json={
+            "kind": "changeType",
+            "table_key": "fans",
+            "field_id": "manufacturer",
+            "after": {**manufacturer, "field_type": CustomFieldType.single_select.value},
+            "acknowledge_destructive": True,
+            "expected_schema_fingerprint": field_defs_fingerprint(write.json()["field_defs"]),
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["fans"][0]["custom_values"]["manufacturer"].startswith("opt_")

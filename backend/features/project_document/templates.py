@@ -223,8 +223,7 @@ def empty_project_document(payload: CreateProjectRequest) -> ProjectDocumentV1:
                 SingleSelectOption(id="opt_appl_energy_star_no", label="No", color="#64748b", order=1),
             ],
             # Built-in `status` option lists for every DataTable that carries
-            # the field. Keyed `<table_label>.status` to match the generic-
-            # table validator (see `_status_field` / `validate_rows_custom_values`).
+            # the field, keyed `<table_label>.status` (see `_status_field`).
             **{status_option_key(name): status_option_list() for name in STATUS_TABLE_NAMES},
         },
     )

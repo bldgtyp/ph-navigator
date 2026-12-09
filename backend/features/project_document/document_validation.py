@@ -117,6 +117,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
         table_label="rooms",
         row_label="room",
         table_path=("rooms",),
+        built_in_option_keys=_built_in_option_keys("rooms"),
         field_defs=document.tables.rooms.field_defs,
         rows=rooms,
         single_select_options=document.single_select_options,
@@ -132,6 +133,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
         table_label="space_types",
         row_label="space type",
         table_path=("space_types",),
+        built_in_option_keys=_built_in_option_keys("space_types"),
         field_defs=document.tables.space_types.field_defs,
         rows=document.tables.space_types.rows,
         single_select_options=document.single_select_options,
@@ -151,6 +153,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
         table_label="pumps",
         row_label="pump",
         table_path=("equipment", "pumps"),
+        built_in_option_keys=_built_in_option_keys("pumps"),
         field_defs=document.tables.equipment.pumps.field_defs,
         rows=pumps,
         single_select_options=document.single_select_options,
@@ -170,6 +173,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
         table_label="fans",
         row_label="fan",
         table_path=("equipment", "fans"),
+        built_in_option_keys=_built_in_option_keys("fans"),
         field_defs=document.tables.equipment.fans.field_defs,
         rows=fans,
         single_select_options=document.single_select_options,
@@ -195,6 +199,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
         table_label="hot_water_heaters",
         row_label="hot water heater",
         table_path=("equipment", "hot_water_heaters"),
+        built_in_option_keys=_built_in_option_keys("hot_water_heaters"),
         field_defs=document.tables.equipment.hot_water_heaters.field_defs,
         rows=hot_water_heaters,
         single_select_options=document.single_select_options,
@@ -221,6 +226,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
         table_label="hot_water_tanks",
         row_label="hot water tank",
         table_path=("equipment", "hot_water_tanks"),
+        built_in_option_keys=_built_in_option_keys("hot_water_tanks"),
         field_defs=document.tables.equipment.hot_water_tanks.field_defs,
         rows=hot_water_tanks,
         single_select_options=document.single_select_options,
@@ -232,6 +238,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
         table_label="electric_heaters",
         row_label="electric heater",
         table_path=("equipment", "electric_heaters"),
+        built_in_option_keys=_built_in_option_keys("electric_heaters"),
         field_defs=document.tables.equipment.electric_heaters.field_defs,
         rows=document.tables.equipment.electric_heaters.rows,
         single_select_options=document.single_select_options,
@@ -262,6 +269,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
         table_label="appliances",
         row_label="appliance",
         table_path=("equipment", "appliances"),
+        built_in_option_keys=_built_in_option_keys("appliances"),
         field_defs=document.tables.equipment.appliances.field_defs,
         rows=appliances,
         single_select_options=document.single_select_options,
@@ -320,6 +328,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
             table_label=spec.table_label,
             row_label=spec.row_label,
             table_path=spec.contract.table_path,
+            built_in_option_keys=_built_in_option_keys(spec.table_label),
             field_defs=envelope.field_defs,
             rows=envelope.rows,
             single_select_options=document.single_select_options,
@@ -343,6 +352,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
         table_label="thermal_bridges",
         row_label="thermal bridge",
         table_path=("thermal_bridges",),
+        built_in_option_keys=_built_in_option_keys("thermal_bridges"),
         field_defs=document.tables.thermal_bridges.field_defs,
         rows=thermal_bridges,
         single_select_options=document.single_select_options,
@@ -355,6 +365,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
         table_label="aperture_install_types",
         row_label="aperture install type",
         table_path=("aperture_install_types",),
+        built_in_option_keys=_built_in_option_keys("aperture_install_types"),
         field_defs=document.tables.aperture_install_types.field_defs,
         rows=install_types,
         single_select_options=document.single_select_options,
@@ -380,6 +391,7 @@ def validate_document_references(document: ProjectDocumentV1) -> ProjectDocument
         table_label="ventilators",
         row_label="ventilator",
         table_path=("equipment", "ervs"),
+        built_in_option_keys=_built_in_option_keys("ventilators"),
         field_defs=document.tables.equipment.ervs.field_defs,
         rows=ventilators,
         single_select_options=document.single_select_options,
@@ -462,6 +474,24 @@ def _validate_heat_pump_option(
         return
     if option_id not in option_ids_by_key[option_key]:
         raise ValueError(f"Missing heat-pump option {option_key} for row {row_id}: {option_id}")
+
+
+def _built_in_option_keys(table_name: str) -> dict[str, str]:
+    """Option-list keys of a table's built-in single-selects, by field key.
+
+    Mirrors the registry rule the option writers use: the registry's declared
+    built-in keys, plus the shared `status` field's `<table_name>.status` key
+    (registered explicitly only on the heat-pump leaves). Any other field
+    resolves to `<table_path>.<field_key>` in `field_option_list_key`.
+    Imported lazily: the table modules import this validation module.
+    """
+    from features.project_document.tables._status_field import STATUS_FIELD_KEY, status_option_key
+    from features.project_document.tables.registry import get_table_contract
+
+    registry = get_table_contract(table_name).field_registry
+    keys = dict(registry.built_in_option_key_by_field_key) if registry is not None else {}
+    keys.setdefault(STATUS_FIELD_KEY, status_option_key(table_name))
+    return keys
 
 
 def _custom_option_ref(row: RowWithIdentity, field_key: str) -> str | None:
