@@ -10,28 +10,34 @@ Two runs, because there is no resume and no undo but ``discard_draft``:
    rows reference, write project materials, assemblies and the allow-listed row
    tables into the token owner's draft, verify, stop at the draft. The project
    document read before any write is kept as ``merge_before.json``.
-2. ``--merge-into <id> --finish --save-as <name>``: verify the draft again
-   against the bundle and ``merge_before.json``, Save As, read the saved version
-   back, then the project-level steps no draft can undo: status items (only when
-   the project has none), the weather source and the Phius Dropbox link (only
-   where the project has none). If the owner saved the draft in the browser, the
-   saved version is verified instead and the Save As is skipped.
+2. ``--merge-into <id> --finish --save-as <name>``: check the active version is
+   still the one run 1 read, verify the draft again, Save As, read the saved
+   version back, then the project-level steps no draft can undo: status items
+   (only when the project has none) and the weather file (only when the project
+   has neither a weather source nor a location EPW). If the owner saved the
+   draft in the browser, the saved version is verified instead and Save As is
+   skipped. No agent tool sets a Phius Dropbox link on an existing project, so a
+   merge never does.
 
-Verify has two parts. Part A diffs every written table against the bundle.
-Part B diffs everything else against the pre-merge document, with no allowed
-differences: windows, frames, glazings, install types, filters, project data.
-Windows, model files and project identity are never written.
+``MergePhn`` refuses, before sending, any tool outside the stage's allow-list and
+any ``replace_table`` on a table a merge does not write. Verify has two parts:
+part A diffs every written table and its option lists against the bundle; part B
+diffs everything else against the pre-merge document with no allowed
+differences, and checks that every option that existed before keeps its label.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from scripts._v0_load_bundle import (
+    AssetEntry,
     Bundle,
+    BundleError,
     IdMaps,
     leftover_symbolic,
     missing_references,
@@ -54,15 +60,7 @@ from scripts._v0_load_envelope import (
 )
 from scripts._v0_load_files import PutBytes, upload_files
 from scripts._v0_load_preflight import CATALOG_LIMIT, resolve_by_name
-from scripts._v0_load_run import (
-    ID_MAPS_FILE,
-    LoadResult,
-    Log,
-    PreflightFailed,
-    _write,
-    load_status_items,
-    save_id_maps,
-)
+from scripts._v0_load_run import ID_MAPS_FILE, LoadResult, Log, PreflightFailed, _write, load_status_items, save_id_maps
 from scripts._v0_transform_targets import TargetTable
 
 # Row tables a merge may fill. Never the window family (apertures, frames, glazings, install types).
@@ -85,9 +83,42 @@ MERGE_TABLES = frozenset(
     }
 )
 ENVELOPE_TABLES = ("project_materials", "assemblies")
-# Tools a merge never calls: project identity, windows and model files belong to the production copy.
-FORBIDDEN = frozenset({"create_project", "update_project", "apply_aperture_command", "create_hbjson_file"})
+REPLACEABLE = MERGE_TABLES | {"project_materials", "assembly_segments"}
+READS = frozenset(
+    {
+        "get_project",
+        "get_document",
+        "get_table",
+        "list_projects",
+        "search_catalog_materials",
+        "get_envelope_assembly_thermal",
+        "list_status_items",
+        "list_project_climate_sources",
+        "get_project_location",
+        "list_assets",
+    }
+)
+UPLOADS = frozenset({"create_asset_upload_intents", "complete_asset_uploads"})
+STAGES = {
+    "draft": READS | UPLOADS | {"replace_table", "apply_envelope_command"},
+    "save": READS | {"save_draft_as"},
+    "project": READS | UPLOADS | {"create_status_items", "update_status_item", "attach_weather_source"},
+}
 BEFORE_FILE = "merge_before.json"
+
+
+@dataclass
+class MergePhn(Phn):
+    """``Phn`` that refuses, before sending, what the current merge stage may not call."""
+
+    stage: str = "draft"
+
+    async def call(self, tool: str, args: dict[str, Any]) -> Any:
+        if tool not in STAGES[self.stage]:
+            raise LoadError(f"a merge does not call {tool} in its {self.stage} stage")
+        if tool == "replace_table" and args.get("table_name") not in REPLACEABLE:
+            raise LoadError(f"a merge does not replace {args.get('table_name')}")
+        return await super().call(tool, args)
 
 
 def _node(doc: dict[str, Any], path: tuple[str, ...]) -> Any:
@@ -107,7 +138,14 @@ def _written_paths(bundle: Bundle) -> list[tuple[str, ...]]:
     return paths + [t.path for t in merge_tables(bundle)]
 
 
-def _strip(doc: dict[str, Any], paths: list[tuple[str, ...]], owned_options: set[str]) -> dict[str, Any]:
+def _sent_options(bundle: Bundle, before: dict[str, Any]) -> dict[str, Any]:
+    sent: dict[str, Any] = {}
+    for table in merge_tables(bundle):
+        sent.update(table_options(table, before["single_select_options"], bundle.document["single_select_options"]))
+    return sent
+
+
+def _strip(doc: dict[str, Any], paths: list[tuple[str, ...]], owned: set[str]) -> dict[str, Any]:
     """The document without the written tables and their option lists: what part B compares."""
     out = copy.deepcopy(doc)
     for path in paths:
@@ -115,12 +153,26 @@ def _strip(doc: dict[str, Any], paths: list[tuple[str, ...]], owned_options: set
         for part in path[:-1]:
             parent = parent[part]
         parent.pop(path[-1], None)
-    for key in owned_options:
+    for key in owned:
         out["single_select_options"].pop(key, None)
     return out
 
 
-def merge_asset_plan(bundle: Bundle) -> list[Any]:
+def _labels(options: Any) -> dict[str, Any]:
+    return {o["id"]: o.get("label") for o in options or []}
+
+
+def _is_builtin(field_def: dict[str, Any]) -> bool:
+    if "origin" in field_def:
+        return field_def["origin"] == "built_in"
+    return not str(field_def.get("field_key", "")).startswith("cf_")  # custom field keys carry the cf_ prefix
+
+
+def _builtin_defs(node: dict[str, Any]) -> dict[str, Any]:
+    return {f["field_key"]: f for f in node.get("field_defs", []) if _is_builtin(f)}
+
+
+def merge_asset_plan(bundle: Bundle) -> list[AssetEntry]:
     """Only the files the written rows reference: no model file, and the weather file waits for the save."""
     if missing := missing_references(bundle):
         raise LoadError(f"document references assets absent from the manifest: {missing}")
@@ -129,26 +181,53 @@ def merge_asset_plan(bundle: Bundle) -> list[Any]:
     return [a for a in bundle.assets if a.symbolic_id in wanted]
 
 
+def weather_plan(bundle: Bundle) -> list[AssetEntry]:
+    files = set(weather_files(bundle))
+    return [a for a in bundle.assets if a.symbolic_id in files]
+
+
+def table_problems(bundle: Bundle, before: dict[str, Any]) -> list[str]:
+    """Each written table empty in production, with production's built-in fields and no link out of the merge."""
+    problems: list[str] = []
+    paths = _written_paths(bundle)
+    for path in paths:
+        node, name = _node(before, path), ".".join(path)
+        rows = node["rows"] if isinstance(node, dict) else node
+        if rows:
+            problems.append(f"{name} already holds {len(rows)} row(s): a merge fills empty tables only")
+        if not isinstance(node, dict):
+            continue
+        if custom := [f["field_key"] for f in node.get("field_defs", []) if not _is_builtin(f)]:
+            problems.append(f"{name} already has custom fields {custom}")
+        ours = _node(bundle.document, path)
+        if _builtin_defs(node) != _builtin_defs(ours):
+            problems.append(f"{name}: production's built-in field definitions differ from the bundle's")
+        for field_def in ours.get("field_defs", []):
+            target = tuple((field_def.get("config") or {}).get("target_table_path") or ())
+            if field_def.get("field_type") != "linked_record" or target in paths:
+                continue
+            key = field_def["field_key"]
+            if any((row.get("custom_links") or {}).get(key) for row in ours["rows"]):
+                problems.append(f"{name}.{key} links to {'.'.join(target)}, which a merge does not write")
+    for key, sent in _sent_options(bundle, before).items():
+        had, will = _labels(before["single_select_options"].get(key)), _labels(sent)
+        if lost := [f"{i} {label!r}" for i, label in had.items() if will.get(i) != label]:
+            problems.append(f"option list {key}: production options {lost} would be dropped or relabelled")
+    return problems
+
+
 async def merge_preflight(phn: Phn, bundle: Bundle, project_id: str, bt_number: str) -> tuple[dict[str, Any], IdMaps]:
     """Reads only. Returns the pre-merge document and the catalog map; raises with every problem found."""
-    problems: list[str] = []
     project = await phn.call("get_project", {"project_id": project_id})
     if (number := str(project["project"].get("bt_number"))) != bt_number:
         raise LoadError(f"project {project_id} holds number {number!r}, not {bt_number!r}; not merging")
     phn.project_id, phn.version_id = project_id, project["active_version"]["id"]
     doc = await phn.document()
+    problems: list[str] = []
     if doc.get("source") != "version":
         problems.append("the token owner already has a draft on this project: a merge needs a clean start")
     before = body_of(doc)
-    for path in _written_paths(bundle):
-        node = _node(before, path)
-        rows = node["rows"] if isinstance(node, dict) else node
-        if rows:
-            problems.append(f"{'.'.join(path)} already holds {len(rows)} row(s): a merge fills empty tables only")
-        if isinstance(node, dict):
-            custom = [f["field_key"] for f in node.get("field_defs", []) if f.get("origin", "built_in") != "built_in"]
-            if custom:
-                problems.append(f"{'.'.join(path)} already has custom fields {custom}")
+    problems += table_problems(bundle, before)
     maps = IdMaps()
     seen: set[str] = set()
     for row in bundle.document["tables"].get("project_materials", []):
@@ -164,10 +243,17 @@ async def merge_preflight(phn: Phn, bundle: Bundle, project_id: str, bt_number: 
             maps.catalog[origin["catalog_record_id"]] = target
         if problem:
             problems.append(problem)
-    problems.extend(verify_files(merge_asset_plan(bundle), bundle.snapshot_root))
+    plan = merge_asset_plan(bundle)
+    dry = IdMaps(catalog=maps.catalog, assets={a.symbolic_id: "asset_preflight" for a in plan})
+    for path in _written_paths(bundle):
+        try:
+            remap(copy.deepcopy(_node(bundle.document, path)), dry)
+        except BundleError as exc:
+            problems.append(f"{'.'.join(path)}: {exc}")
+    problems += verify_files(plan + weather_plan(bundle), bundle.snapshot_root)
     membranes = membrane_materials(bundle.document["tables"].get("project_materials", []))
-    problems.extend(oversized_assemblies(bundle.document["tables"].get("assemblies", []), membranes))
-    problems.extend(split_membrane_layers(bundle.document["tables"].get("assemblies", []), membranes))
+    problems += oversized_assemblies(bundle.document["tables"].get("assemblies", []), membranes)
+    problems += split_membrane_layers(bundle.document["tables"].get("assemblies", []), membranes)
     if len(weather_files(bundle)) > 1:
         problems.append("more than one weather file on the loaded model entry; the project holds one")
     if problems:
@@ -176,9 +262,10 @@ async def merge_preflight(phn: Phn, bundle: Bundle, project_id: str, bt_number: 
 
 
 async def merge(
-    phn: Phn, bundle: Bundle, project_id: str, bt_number: str, out_dir: Path, put: PutBytes, log: Log
+    phn: MergePhn, bundle: Bundle, project_id: str, bt_number: str, out_dir: Path, put: PutBytes, log: Log
 ) -> LoadResult:
     """Run 1: write the legacy rows into the draft, verify, stop unsaved."""
+    phn.stage = "draft"
     log(f"merge into project {project_id}: preflight (no writes)")
     before, maps = await merge_preflight(phn, bundle, project_id, bt_number)
     _write(out_dir / BEFORE_FILE, {"project_id": project_id, "version_id": phn.version_id, "document": before})
@@ -198,14 +285,15 @@ async def merge(
         batches = await load_assemblies(phn, bundle, maps)
         log(f"  {len(bundle.document['tables']['assemblies'])} assemblies in {batches} batch(es)")
 
-    doc_options = body_of(await phn.document())["single_select_options"]
+    sent = _sent_options(bundle, before)
     payloads: list[tuple[str, dict[str, Any]]] = []
     for table in merge_tables(bundle):
         env = table_envelope(bundle.document, table)
+        owned = table_options(table, before["single_select_options"], bundle.document["single_select_options"])
         payload = {
             "rows": remap(env["rows"], maps),
             "field_defs": env["field_defs"],
-            "single_select_options": table_options(table, doc_options, bundle.document["single_select_options"]),
+            "single_select_options": {k: sent[k] for k in owned},
         }
         await phn.replace_table(table.name, payload)
         payloads.append((table.name, payload))
@@ -215,12 +303,20 @@ async def merge(
     save_id_maps(out_dir, phn, maps, "tables")
 
     await verify_merge(phn, bundle, maps, before, body_of(await phn.document()), result, out_dir, log)
+    _write(out_dir / "load_result.json", result.__dict__)
     log("stopped at the draft (not saved): review it, then run again with --finish --save-as")
     return result
 
 
 async def finish_merge(
-    phn: Phn, bundle: Bundle, project_id: str, bt_number: str, out_dir: Path, save_as: str, put: PutBytes, log: Log
+    phn: MergePhn,
+    bundle: Bundle,
+    project_id: str,
+    bt_number: str,
+    out_dir: Path,
+    save_as: str,
+    put: PutBytes,
+    log: Log,
 ) -> LoadResult:
     """Run 2: verify the reviewed draft, Save As, verify the saved version, then the project-level steps."""
     if not save_as.strip():
@@ -235,8 +331,18 @@ async def finish_merge(
     maps = IdMaps(
         catalog=stored["catalog"], frames=stored["frames"], glazings=stored["glazings"], assets=stored["assets"]
     )
+    phn.stage = "draft"
     project = await phn.call("get_project", {"project_id": project_id})
-    phn.project_id, phn.version_id = project_id, project["active_version"]["id"]
+    if (number := str(project["project"].get("bt_number"))) != bt_number:
+        raise LoadError(f"project {project_id} holds number {number!r}, not {bt_number!r}")
+    if project["active_version"]["id"] != saved["version_id"]:
+        raise LoadError(
+            f"the active version is {project['active_version']['id']}, not {saved['version_id']} that run 1 read: "
+            "another version was saved since; nothing was saved"
+        )
+    phn.project_id, phn.version_id = project_id, saved["version_id"]
+    if problems := verify_files(weather_plan(bundle), bundle.snapshot_root):
+        raise PreflightFailed(problems)
     result = LoadResult(project_id=project_id, version_id=phn.version_id)
     current = await phn.document()
 
@@ -245,6 +351,7 @@ async def finish_merge(
         await verify_merge(phn, bundle, maps, before, body_of(current), result, out_dir, log)
         if not result.passed:
             raise LoadError("the draft no longer verifies; it is left unsaved for inspection")
+        phn.stage = "save"
         done = await phn.call("save_draft_as", {**phn.ids, "name": save_as})
         if not (new_id := (done.get("version") or {}).get("id")):
             raise LoadError("save_draft_as returned no version id")
@@ -253,6 +360,7 @@ async def finish_merge(
     else:
         log(f"no draft left: the merge was already saved into {phn.version_id}; verifying that version")
         result.saved_version_id = phn.version_id
+    phn.stage = "draft"  # reads only until the project stage
     version = await phn.call("get_document", {"project_id": project_id, "version_id": result.saved_version_id})
     if version.get("source") != "version":
         raise LoadError(f"version {result.saved_version_id} read back as {version.get('source')!r}")
@@ -260,46 +368,35 @@ async def finish_merge(
     if not result.passed:
         raise LoadError(f"saved version {result.saved_version_id} differs; inspect it before anything else")
 
+    phn.stage = "project"
     listed = (await phn.call("list_status_items", {"project_id": project_id}))["items"]
     if listed:
         log(f"status items: the project holds {len(listed)}; none created")
     else:
         result.status_mismatches = await load_status_items(phn, bundle, log)
     result.file_problems = await _weather(phn, bundle, put, log)
-    result.project_mismatches = await _dropbox(phn, bundle, log)
-    result.passed = not (result.status_mismatches or result.file_problems or result.project_mismatches)
+    result.passed = not (result.status_mismatches or result.file_problems)
     _write(out_dir / "load_calls.json", [c.__dict__ for c in phn.calls])
     _write(out_dir / "load_result.json", result.__dict__)
     return result
 
 
 async def _weather(phn: Phn, bundle: Bundle, put: PutBytes, log: Log) -> list[str]:
-    files = weather_files(bundle)
-    if not files:
+    plan = weather_plan(bundle)
+    if not plan:
         return []
     sources = (await phn.call("list_project_climate_sources", {"project_id": phn.project_id})).get("items", [])
-    if any(s.get("kind") == "weather" for s in sources):
-        log("weather: the project has a weather source; left as it is")
+    location = await phn.call("get_project_location", {"project_id": phn.project_id}) or {}
+    if any(s.get("kind") == "weather" for s in sources) or location.get("epw_asset_id"):
+        log("weather: the project already has a weather source or a location EPW; left as it is")
         return []
-    plan = [a for a in bundle.assets if a.symbolic_id in files]
     assets, _ = await upload_files(phn, plan, put)
-    asset_id = assets[files[0]]
+    asset_id = assets[plan[0].symbolic_id]
     await phn.call("attach_weather_source", {"project_id": phn.project_id, "epw_asset_id": asset_id})
     sources = (await phn.call("list_project_climate_sources", {"project_id": phn.project_id})).get("items", [])
     refs = [s.get("ref") for s in sources if s.get("kind") == "weather"]
     log("weather source attached")
     return [] if refs == [asset_id] else [f"weather source points at {refs}, expected [{asset_id}]"]
-
-
-async def _dropbox(phn: Phn, bundle: Bundle, log: Log) -> int:
-    link = bundle.project.get("phius_dropbox_url")
-    project = (await phn.call("get_project", {"project_id": phn.project_id}))["project"]
-    if not link or project.get("phius_dropbox_url"):
-        return 0
-    await phn.call("update_project", {"project_id": phn.project_id, "phius_dropbox_url": link})
-    after = (await phn.call("get_project", {"project_id": phn.project_id}))["project"]
-    log("Phius Dropbox link set")
-    return int(after.get("phius_dropbox_url") != link)
 
 
 async def verify_merge(
@@ -315,22 +412,26 @@ async def verify_merge(
 ) -> None:
     """Part A: written tables equal the bundle. Part B: everything else equals the pre-merge document."""
     paths = _written_paths(bundle)
-    expected = {"tables": {}}  # only the written tables: the bundle's windows are never mapped in a merge
+    expected: dict[str, Any] = {"tables": {}}  # only the written tables: a merge never maps the bundle's windows
     for path in paths:
         parent: Any = expected["tables"]
         for part in path[:-1]:
             parent = parent.setdefault(part, {})
         parent[path[-1]] = remap(copy.deepcopy(_node(bundle.document, path)), maps)
-    sent: dict[str, Any] = {}
-    for t in merge_tables(bundle):
-        sent.update(table_options(t, before["single_select_options"], bundle.document["single_select_options"]))
-    owned = set(sent)
+    sent = _sent_options(bundle, before)
     part_a: list[Difference] = []
     for path in paths:
         part_a += deep_diff(_node(expected, path), _node(actual, path), "doc.tables." + ".".join(path))
-    for key in sorted(owned):
+    for key in sorted(sent):
         part_a += deep_diff(sent[key], actual["single_select_options"].get(key), f"doc.single_select_options.{key}")
-    part_b = deep_diff(_strip(before, paths, owned), _strip(actual, paths, owned))
+    part_b = deep_diff(_strip(before, paths, set(sent)), _strip(actual, paths, set(sent)))
+    for key in sorted(sent):
+        had, now = _labels(before["single_select_options"].get(key)), _labels(actual["single_select_options"].get(key))
+        part_b += [
+            Difference(f"doc.single_select_options.{key}[{i}].label", label, now.get(i, "<absent>"))
+            for i, label in had.items()
+            if now.get(i) != label
+        ]
     leftover = leftover_symbolic(actual)
     r_by_name = []
     for assembly in expected["tables"].get("assemblies", []):  # assembly ids are the bundle's
@@ -339,10 +440,9 @@ async def verify_merge(
         )
         r_by_name.append((assembly["name"], thermal.get("r_construction_m2k_w")))
     r_mismatches = check_assemblies(bundle.report, r_by_name)
-    forbidden = sorted({c.tool for c in phn.calls} & FORBIDDEN)
     result.unexpected = len(part_a) + len(part_b)
     result.computed_mismatches = len(r_mismatches)
-    result.passed = not (part_a or part_b or leftover or r_mismatches or forbidden)
+    result.passed = not (part_a or part_b or leftover or r_mismatches)
     _write(
         out_dir / "load_diff.json",
         {
@@ -350,17 +450,16 @@ async def verify_merge(
             "part_b_untouched_vs_before": [d.as_json() for d in part_b],
             "leftover_symbolic_ids": leftover,
             "written": [".".join(p) for p in paths],
-            "forbidden_calls": forbidden,
         },
     )
     _write(out_dir / "load_checks.json", {"assemblies": {"n": len(r_by_name), "mismatches": r_mismatches}})
     _write(out_dir / "load_calls.json", [c.__dict__ for c in phn.calls])
     log(
-        f"verify: part A {len(part_a)} difference(s), part B {len(part_b)}; leftover ids {len(leftover)}; "
-        f"R mismatches {len(r_mismatches)}; forbidden calls {forbidden or 'none'}"
+        f"verify ({source}): part A {len(part_a)} difference(s), part B {len(part_b)}; "
+        f"leftover ids {len(leftover)}; R mismatches {len(r_mismatches)}"
     )
     for d in (part_a + part_b)[:20]:
         log(f"  {d.path}: expected {short(d.expected)} got {short(d.actual)}")
 
 
-__all__ = ["FORBIDDEN", "MERGE_TABLES", "finish_merge", "merge", "merge_asset_plan", "merge_tables"]
+__all__ = ["MERGE_TABLES", "MergePhn", "finish_merge", "merge", "merge_asset_plan", "merge_tables", "table_problems"]

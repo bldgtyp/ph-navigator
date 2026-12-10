@@ -57,7 +57,7 @@ from scripts._v0_load_client import (
     read_credentials,
     reconnecting_session,
 )
-from scripts._v0_load_merge import finish_merge, merge
+from scripts._v0_load_merge import MergePhn, finish_merge, merge
 from scripts._v0_load_resume import resume
 from scripts._v0_load_run import LoadOptions, Log, PreflightFailed, check_save_options, clear_evidence, load
 
@@ -95,6 +95,7 @@ async def _run(args: argparse.Namespace, log: Log) -> int:
             phn = Phn(session)
             if args.merge_into is not None:
                 pid = args.merge_into.strip()
+                phn = MergePhn(session)
                 if args.finish:
                     result = await finish_merge(
                         phn, bundle, pid, options.bt_number, options.out_dir, args.save_as, put, log
@@ -138,7 +139,8 @@ def main(argv: list[str] | None = None) -> int:
     out_dir: Path = args.out_dir or args.bundle
     out_dir.mkdir(parents=True, exist_ok=True)
     # Before anything can fail: no earlier run's PASS survives a failed attempt. A resume keeps the id maps.
-    clear_evidence(out_dir, keep_id_maps=args.resume is not None or args.finish)
+    # A merge keeps them too: run 2 needs run 1's, and a mistaken rerun of run 1 must not strand its draft.
+    clear_evidence(out_dir, keep_id_maps=args.resume is not None or args.merge_into is not None)
     with (out_dir / "load.log").open("a") as stream:
         log = Log(stream)
         try:
