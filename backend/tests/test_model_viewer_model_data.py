@@ -21,6 +21,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 import features.mcp.tools_model_viewer as mcp_tools
 from database import connection, transaction
 from features.assets.service import AssetService
+from features.model_viewer.extraction import PARSER_VERSION
 from features.model_viewer.model_data import model_data_object_key
 from main import app
 from tests.test_assets_service import NoopThumbnailer
@@ -249,6 +250,28 @@ def test_failure_under_another_parser_is_retried(
 
     assert client.get(_model_data_url(project["id"], file_row["id"])).status_code == 200
     assert client.get(_files_url(project["id"])).json()["items"][0]["extraction_status"] == "success"
+
+
+def test_a_stale_failure_that_still_fails_becomes_permanent_for_this_parser(
+    clean_document_tables: None, fake_r2: FakeR2Client
+) -> None:
+    client = signed_in_client()
+    project = create_project(client)
+    file_row = _linked_file(client, fake_r2, project["id"], JUNK_HBJSON, "junk.hbjson")
+    with transaction() as conn:
+        conn.execute(
+            "UPDATE project_hbjson_files SET extraction_parser_version = 'honeybee-ph==1.33.19' WHERE id = %(id)s",
+            {"id": file_row["id"]},
+        )
+    assert client.get(_files_url(project["id"])).json()["items"][0]["extraction_status"] == "pending"
+
+    assert client.get(_model_data_url(project["id"], file_row["id"])).status_code == 422
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT extraction_parser_version FROM project_hbjson_files WHERE id = %(id)s", {"id": file_row["id"]}
+        ).fetchone()
+    assert row is not None and row["extraction_parser_version"] == PARSER_VERSION
+    assert client.get(_files_url(project["id"])).json()["items"][0]["extraction_status"] == "failed"
 
 
 def test_storage_outage_is_transient_then_self_heals(

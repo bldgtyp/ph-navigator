@@ -59,14 +59,15 @@ def is_current_failure(row: Mapping[str, Any]) -> bool:
 def run_extraction_job(storage: AssetStorage, project_id: UUID, file_id: UUID) -> None:
     """Background task scheduled by the link step (D-13).
 
-    Only 'pending' rows are processed: a restored soft-deleted file keeps
-    its earlier success/failure (same bytes, same outcome). Transient
+    Only 'pending' rows and stale failures are processed: a restored
+    soft-deleted file keeps its earlier success, and a failure this parser
+    produced (same bytes, same outcome). Transient
     failures leave the row 'pending' — the self-healing `/model_data`
     path is the retry.
     """
     with connection() as conn:
         target = repository.get_extraction_target(conn, project_id, file_id)
-    if target is None or target["extraction_status"] != "pending":
+    if target is None or target["extraction_status"] == "success" or is_current_failure(target):
         return
     try:
         _extract_and_persist(storage, project_id, file_id, target["asset_id"], target["object_key"])

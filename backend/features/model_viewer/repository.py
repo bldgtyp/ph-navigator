@@ -136,7 +136,8 @@ def restore_hbjson_file(
     """Bring a soft-deleted row back as if freshly linked.
 
     The content (and therefore the extraction columns) is unchanged, so
-    only the user-facing metadata and provenance reset.
+    only the user-facing metadata and provenance reset. A failure recorded
+    under an older parser is retried by the link step's extraction job.
     """
     row = conn.execute(
         """
