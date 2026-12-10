@@ -2,8 +2,9 @@
 
 Preflight with no writes, create the project, upload files, envelope, row tables,
 model file, weather source and status items, then read the draft back and diff it
-against the bundle. A run against anything but a loopback API ends at the draft;
-a local run saves a named version only when asked.
+against the bundle. A run ends at the draft unless asked to save: ``save`` commits
+the draft into the active version, ``save_as`` into a new named version, and
+either happens only after the verify passes.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from scripts._v0_load_bundle import (
     table_options,
     weather_files,
 )
-from scripts._v0_load_client import LoadError, Phn, ToolError, TransportError, body_of, is_local_api
+from scripts._v0_load_client import LoadError, Phn, ToolError, TransportError, body_of
 from scripts._v0_load_diff import (
     ABSENT,
     R_TOLERANCE,
@@ -63,6 +64,7 @@ class LoadOptions:
     bt_number: str
     out_dir: Path
     save_as: str | None = None
+    save: bool = False
 
 
 @dataclass
@@ -114,15 +116,15 @@ def save_id_maps(out_dir: Path, phn: Phn, maps: IdMaps, step: str | None = None)
     partial.replace(out_dir / ID_MAPS_FILE)  # atomic: a run killed mid-write leaves the previous maps whole
 
 
-def refuse_save_outside_local(options: LoadOptions) -> None:
+def check_save_options(options: LoadOptions) -> None:
     if options.save_as is not None and not options.save_as.strip():
         raise LoadError("--save-as needs a version name")
-    if options.save_as is not None and not is_local_api(options.api):
-        raise LoadError(f"refusing to save: {options.api} is not a loopback API. A production load ends at the draft.")
+    if options.save and options.save_as is not None:
+        raise LoadError("use --save or --save-as, not both")
 
 
 async def load(phn: Phn, bundle: Bundle, options: LoadOptions, put: PutBytes, log: Log) -> LoadResult:
-    refuse_save_outside_local(options)
+    check_save_options(options)
     options.bt_number = options.bt_number.strip()  # the server stores it trimmed; check and compare the same value
     if not options.bt_number:
         raise LoadError("the project number is empty")
@@ -177,16 +179,25 @@ async def load(phn: Phn, bundle: Bundle, options: LoadOptions, put: PutBytes, lo
 
 
 async def finish(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, result: LoadResult, log: Log) -> None:
-    """Verify the draft, save it when asked (loopback only), and write the result."""
+    """Verify the draft, save it when asked and the verify passed, and write the result."""
     await verify(phn, bundle, maps, options, result, log)
-    if options.save_as:
-        refuse_save_outside_local(options)
+    if options.save or options.save_as:
+        check_save_options(options)
         if not result.passed:
             raise LoadError("verification failed; the draft is left unsaved for inspection")
-        saved = await phn.call("save_draft_as", {**phn.ids, "name": options.save_as})
-        result.saved_version_id = (saved.get("version") or {}).get("id")
-        log(f"saved version {options.save_as!r}: {result.saved_version_id}")
-        # Save As saves whatever draft exists at that moment: read the saved version back and diff it again.
+        if options.save_as:
+            saved = await phn.call("save_draft_as", {**phn.ids, "name": options.save_as})
+            result.saved_version_id = (saved.get("version") or {}).get("id")
+            log(f"saved version {options.save_as!r}: {result.saved_version_id}")
+        else:
+            current = await phn.call("get_document", phn.ids)  # also refreshes the version etag save_draft needs
+            if current.get("source") != "draft":
+                log("no draft left: this load was already saved; diffing the saved version again")
+            else:
+                await phn.call("save_draft", {**phn.ids, "if_match": current.get("version_body_etag")})
+                log(f"saved the draft into the active version {phn.version_id}")
+            result.saved_version_id = phn.version_id
+        # A save commits whatever draft exists at that moment: read the saved version back and diff it again.
         stored = await phn.call("get_document", {"project_id": phn.project_id, "version_id": result.saved_version_id})
         expected = expected_document(bundle, maps, options.bt_number)
         _, unexpected = split_allowed(deep_diff(expected, body_of(stored)))
@@ -194,7 +205,10 @@ async def finish(phn: Phn, bundle: Bundle, maps: IdMaps, options: LoadOptions, r
             result.passed = False
             result.notes.append(f"saved version differs from the verified draft: {len(unexpected)} difference(s)")
             _write(options.out_dir / "load_result.json", result.__dict__)
-            raise LoadError("the saved version differs from the verified draft")
+            raise LoadError(
+                f"version {result.saved_version_id} is already saved but differs from the verified draft; "
+                "inspect it before any further load"
+            )
     else:
         log("stopped at the draft (not saved)")
     _write(options.out_dir / "load_result.json", result.__dict__)
@@ -442,5 +456,5 @@ __all__ = [
     "PreflightFailed",
     "ToolError",
     "load",
-    "refuse_save_outside_local",
+    "check_save_options",
 ]

@@ -128,8 +128,9 @@ uv run python -m scripts.v0_load --bundle <bundle dir> --credentials <file> [--b
   tools only (file bytes go to the signed upload URLs). It runs a no-write
   preflight first (number free, every catalog name resolves in the target's
   catalog, every file matches its hash), refuses a number already in use,
-  and ends at a draft: it saves a named version only with `--save-as` and
-  only against a loopback API. It reads the draft back and writes the diff
+  and ends at a draft unless asked: `--save` commits it into the active
+  version and `--save-as` into a new named version, each only after the
+  verify passes, and the saved version is diffed again. It reads the draft back and writes the diff
   against the bundle, the id maps and the computed-value checks beside the
   bundle. `--credentials` is an explicit credential file holding a
   user-scoped token with `project:create`; it never defaults to the

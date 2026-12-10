@@ -8,7 +8,7 @@ them from the project: catalog ids by preflight, frame and glazing ids by
 catalog record from the draft, asset ids by content hash from the uploaded
 assets. It creates the status items only when the project has none, checks the
 model file and weather source by reading them, then verifies the draft exactly
-as a load does. Outside a loopback API it ends at the draft, like a load.
+as a load does. Like a load, it ends at the draft unless asked to save.
 """
 
 from __future__ import annotations
@@ -29,17 +29,17 @@ from scripts._v0_load_run import (
     LoadResult,
     Log,
     PreflightFailed,
+    check_save_options,
     clear_evidence,
     finish,
     load_status_items,
-    refuse_save_outside_local,
     save_id_maps,
     status_payload,
 )
 
 
 async def resume(phn: Phn, bundle: Bundle, options: LoadOptions, project_id: str, log: Log) -> LoadResult:
-    refuse_save_outside_local(options)
+    check_save_options(options)
     if not (project_id := project_id.strip()):
         raise LoadError("--resume needs a project id")
     options.bt_number = options.bt_number.strip()

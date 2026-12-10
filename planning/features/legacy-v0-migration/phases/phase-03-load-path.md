@@ -131,8 +131,9 @@ where the build settles what the spec left open:
   no default, so the everyday credential is never read. The token needs
   `project:create`.
 - **Production detection.** Only a loopback API address counts as local;
-  every other address is treated as production, and `--save-as` there is
-  refused before any call.
+  every other address is treated as production. Until 2026-12-10 `--save-as`
+  was refused there; Ed then authorized loads to save themselves after a PASS
+  (`--save` into the active version, see phase-05 §5).
 - **Number check.** The preflight check reads the projects the token can
   see; `create_project`'s `bt_number_taken` is the hard guard.
 - **Catalog names.** Exact name only; with several exact matches the one

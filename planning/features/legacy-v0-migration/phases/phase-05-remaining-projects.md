@@ -154,10 +154,15 @@ fix the equipment single-select defect before Wave A).
    anything changed.
 2. Transform; Ed answers the project's remaining decisions in its override
    file.
-3. Loader to a production draft (`v0_load.py`, `--resume` after an
-   interruption). It verifies itself: read-back diff, counts, computed
-   values.
-4. Ed reviews in the browser and saves the version.
+3. Loader to production (`v0_load.py --save`, `--resume --save` after an
+   interruption). It verifies itself (read-back diff, counts, computed
+   values) and, only on a PASS, saves the draft into the project's active
+   version, then diffs the saved version again. A failed verify leaves the
+   draft unsaved.
+4. Ed reviews in the browser when he chooses. Authorized by Ed 2026-12-10
+   after Wave A ("you should be able to save without me"); before that the
+   load stopped at the draft and Ed saved each one (all 13 into "Working",
+   not Save As "V0 import").
 5. Ledger row: `migrated`, with the verify evidence.
 
 Measured on the pilot: about 4 minutes of loading per project, most of it

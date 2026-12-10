@@ -36,7 +36,7 @@ from scripts._v0_load_bundle import (
     table_options,
     verify_files,
 )
-from scripts._v0_load_client import Credentials, LoadError, Phn, ToolError, is_local_api, read_credentials
+from scripts._v0_load_client import Credentials, LoadError, Phn, ToolError, read_credentials
 from scripts._v0_load_diff import ABSENT, check_apertures, check_assemblies, deep_diff, split_allowed
 from scripts._v0_load_envelope import MAX_COMMANDS, assembly_batches, assembly_commands, membrane_materials
 from scripts._v0_load_preflight import resolve_by_name
@@ -292,6 +292,7 @@ class FakeServer:
         self.model_row: dict[str, Any] = {}
         self.project_meta: dict[str, Any] = {}
         self.saved_body: dict[str, Any] = {}
+        self.draft_committed = False
         self.weather_ref: str | None = None
         self.model_status = ""
 
@@ -329,7 +330,7 @@ class FakeServer:
         return self._catalog("glazings", args)
 
     def t_get_document(self, args: dict[str, Any]) -> Any:
-        saved = args["version_id"] == "ver_saved"
+        saved = args["version_id"] == "ver_saved" or self.draft_committed  # a committed draft reads as the version
         body = self.saved_body if saved else self.body
         return {
             "version_body_etag": "ve",
@@ -537,6 +538,15 @@ class FakeServer:
         row.update(args["changes"])
         return row
 
+    def t_save_draft(self, args: dict[str, Any]) -> Any:
+        if self.draft_committed:
+            raise ToolError("save_draft", '{"code":"draft_not_found"}')
+        if args.get("if_match") != "ve":
+            raise ToolError("save_draft", '{"code":"version_etag_mismatch"}')
+        self.saved_body = copy.deepcopy(self.body)
+        self.draft_committed = True
+        return {"version": {"id": args["version_id"]}}
+
     def t_save_draft_as(self, args: dict[str, Any]) -> Any:
         self.saved_body = copy.deepcopy(self.body)
         return {"version": {"id": "ver_saved", "name": args["name"]}}
@@ -548,13 +558,18 @@ class _Refuse(Exception):
 
 
 def _run(
-    server: FakeServer, bundle_dir: Path, tmp_path: Path, api: str = LOCAL, save_as: str | None = None
+    server: FakeServer,
+    bundle_dir: Path,
+    tmp_path: Path,
+    api: str = LOCAL,
+    save_as: str | None = None,
+    save: bool = False,
 ) -> LoadResult:
     async def put(url: str, data: bytes, content_type: str) -> int:
         server.puts.append((url, data))
         return 200
 
-    options = LoadOptions(api=api, bt_number=NEW_BT, out_dir=tmp_path / "out", save_as=save_as)
+    options = LoadOptions(api=api, bt_number=NEW_BT, out_dir=tmp_path / "out", save_as=save_as, save=save)
     result = asyncio.run(load(Phn(server), load_bundle(bundle_dir), options, put, Log(None)))
     return result
 
@@ -644,13 +659,13 @@ def test_taken_number_is_refused_by_the_server_even_when_the_listing_misses_it(
     assert "replace_table" not in server.tools()
 
 
-def test_no_save_outside_a_loopback_api(bundle_dir: Path, tmp_path: Path) -> None:
+def test_a_remote_run_saves_into_the_active_version_when_asked(bundle_dir: Path, tmp_path: Path) -> None:
     server = FakeServer()
-    with pytest.raises(LoadError, match="refusing to save"):
-        _run(server, bundle_dir, tmp_path, api="https://api.example.com", save_as="V0 import")
-    assert server.calls == []
-    assert not is_local_api("https://localhost.example.com")
-    assert is_local_api("http://127.0.0.1:8000")
+    result = _run(server, bundle_dir, tmp_path, api="https://api.example.com", save=True)
+    assert result.passed and result.saved_version_id == result.version_id
+    assert "save_draft" in server.tools() and "save_draft_as" not in server.tools()
+    with pytest.raises(LoadError, match="not both"):
+        _run(FakeServer(), bundle_dir, tmp_path, save=True, save_as="V0 import")
 
 
 def test_remote_run_without_save_ends_at_the_draft(bundle_dir: Path, tmp_path: Path) -> None:
@@ -671,8 +686,8 @@ def test_failed_verification_is_not_saved(bundle_dir: Path, tmp_path: Path) -> N
     server = FakeServer()
     server.r_value = 9.9
     with pytest.raises(LoadError, match="verification failed"):
-        _run(server, bundle_dir, tmp_path, save_as="V0 import")
-    assert "save_draft_as" not in server.tools()
+        _run(server, bundle_dir, tmp_path, save=True)
+    assert not {"save_draft", "save_draft_as"} & set(server.tools())
     checks = json.loads((tmp_path / "out" / "load_checks.json").read_text())
     assert checks["assemblies"]["mismatches"] == [{"name": "WALL - A", "report_new_r_si": 2.5, "target_r": 9.9}]
 
@@ -1035,7 +1050,7 @@ def test_saved_version_is_diffed_again(bundle_dir: Path, tmp_path: Path) -> None
         return out
 
     server.t_save_draft_as = save_something_else  # ty: ignore[invalid-assignment]
-    with pytest.raises(LoadError, match="saved version differs"):
+    with pytest.raises(LoadError, match="already saved but differs"):
         _run(server, bundle_dir, tmp_path, save_as="V0 import")
 
 

@@ -9,8 +9,9 @@ Rules (phase 3 spec section 3):
 
 - Preflight first, with no writes; any problem stops the run with the full list.
 - Never into an existing project: a project number already in use is refused.
-- Never saves outside a loopback API: a production run ends at the draft, for the
-  owner to review and save. A local run saves a named version only with ``--save-as``.
+- Ends at the draft unless asked: ``--save`` commits it into the active version and
+  ``--save-as`` into a new named version, each only after the verify passes; the
+  saved version is read back and diffed again.
 - The token comes from the explicit ``--credentials`` file (``{"phn_api", "token"}``,
   as ``context/mcp.md`` documents) and is never printed or stored. It needs a
   user-scoped token with project:read, project:write, asset:read, asset:write and
@@ -52,7 +53,7 @@ from scripts._v0_load_client import (
     reconnecting_session,
 )
 from scripts._v0_load_resume import resume
-from scripts._v0_load_run import LoadOptions, Log, PreflightFailed, clear_evidence, load, refuse_save_outside_local
+from scripts._v0_load_run import LoadOptions, Log, PreflightFailed, check_save_options, clear_evidence, load
 
 
 async def _run(args: argparse.Namespace, log: Log) -> int:
@@ -65,8 +66,9 @@ async def _run(args: argparse.Namespace, log: Log) -> int:
         bt_number=args.bt_number or str(bundle.project["bt_number"]),
         out_dir=args.out_dir or args.bundle,
         save_as=args.save_as,
+        save=args.save,
     )
-    refuse_save_outside_local(options)
+    check_save_options(options)
     log(f"bundle {args.bundle}; target {credentials.phn_api}; project number {options.bt_number}")
 
     async with httpx.AsyncClient(timeout=600, trust_env=False) as plain:  # no Authorization header, no proxy
@@ -101,7 +103,8 @@ def main(argv: list[str] | None = None) -> int:
         "--snapshot-root", type=Path, help="snapshot folder holding the files (default: from assets.json)"
     )
     parser.add_argument("--out-dir", type=Path, help="where to write the diff and id maps (default: the bundle)")
-    parser.add_argument("--save-as", help="save the draft as this named version (loopback API only)")
+    parser.add_argument("--save", action="store_true", help="after a PASS, save the draft into the active version")
+    parser.add_argument("--save-as", help="after a PASS, save the draft as this new named version")
     parser.add_argument("--resume", metavar="PROJECT_ID", help="finish and verify a stopped load of this project")
     args = parser.parse_args(argv)
 

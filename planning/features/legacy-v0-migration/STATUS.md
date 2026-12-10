@@ -63,14 +63,16 @@ The loader follow-ups below are fixed and merged into the migration branch
 `07ec62e5`) and the Airtable window builder (#135, `e40e1e0b`) into the
 migration branch; the equipment single-select fix (#134, `acbb9261`) into
 `main`, deployed to production 2026-12-09 (`acbb9261`, API and web
-confirmed). **Wave A loaded (2026-12-10):** all 9 verified (PASS); 4 saved by Ed
-(into "Working", as for the pilot; saved versions re-diffed with 0
-unexpected differences), 5 drafts awaiting his review. Ed added two catalog
-rows for V0's placeholder frame and glazing by catalog import (agents have
-no catalog write: #136). 2540's first load stopped partway; its partial
-project was hard-deleted on Ed's approval and the project reloaded. Transform
-and loader fixes found on the way are on the migration branch (`380a8bc8`,
-`34104515`, `091e210f`, `4a3fb72a`, `25e4923c`). The project-create
+confirmed). **Wave A complete (2026-12-10):** all 9 loaded, verified (PASS) and saved
+by Ed (into "Working", as for the pilot; each saved version re-diffed with 0
+unexpected differences). Ed added two catalog rows for V0's placeholder frame
+and glazing by catalog import (agents have no catalog write: #136). 2540's
+first load stopped partway; its partial project was hard-deleted on Ed's
+approval and the project reloaded. Transform and loader fixes found on the
+way are on the migration branch (`380a8bc8`, `34104515`, `091e210f`,
+`4a3fb72a`, `25e4923c`). From Wave B the loader saves its own PASS loads
+(`--save`, authorized by Ed 2026-12-10; phase-05 §5). Next: Wave B (John's
+four projects, under a token John approves). The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.

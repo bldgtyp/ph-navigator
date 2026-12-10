@@ -76,11 +76,6 @@ def read_credentials(path: Path) -> Credentials:
         raise LoadError(f"credential file {path} is not the documented shape (phn_api, token): {reasons}") from None
 
 
-def is_local_api(url: str) -> bool:
-    """Only a loopback API counts as local. Everything else is treated as production."""
-    return (urlparse(url).hostname or "") in LOOPBACK_HOSTS
-
-
 def mcp_url(api: str) -> str:
     return api.rstrip("/") + "/mcp/"
 
@@ -385,7 +380,6 @@ __all__ = [
     "TransportError",
     "body_of",
     "class_names",
-    "is_local_api",
     "leaf_exceptions",
     "mcp_url",
     "open_session",

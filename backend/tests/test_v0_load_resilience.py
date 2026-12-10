@@ -109,8 +109,8 @@ async def _no_put(url: str, data: bytes, content_type: str) -> int:
     return 200
 
 
-def _options(tmp_path: Path, api: str = LOCAL, save_as: str | None = None) -> LoadOptions:
-    return LoadOptions(api=api, bt_number=NEW_BT, out_dir=tmp_path / "out", save_as=save_as)
+def _options(tmp_path: Path, api: str = LOCAL, save_as: str | None = None, save: bool = False) -> LoadOptions:
+    return LoadOptions(api=api, bt_number=NEW_BT, out_dir=tmp_path / "out", save_as=save_as, save=save)
 
 
 def _flaky_load(opener: FlakyOpener, bundle_dir: Path, tmp_path: Path) -> tuple[LoadResult, ReconnectingSession]:
@@ -305,14 +305,17 @@ def test_resume_uses_persisted_maps_and_never_recreates_status_items(bundle_dir:
     assert len(server.status) == 2
 
 
-def test_resume_refuses_to_save_outside_a_loopback_api(bundle_dir: Path, tmp_path: Path) -> None:
+def test_resume_saves_only_when_asked(bundle_dir: Path, tmp_path: Path) -> None:
     server = _loaded_without_status(bundle_dir, tmp_path)
-    with pytest.raises(LoadError, match="refusing to save"):
-        _resume(server, bundle_dir, tmp_path, api=REMOTE, save_as="V0 import")
-    assert server.calls == []
     result = _resume(server, bundle_dir, tmp_path, api=REMOTE)
     assert result.passed and result.saved_version_id is None
     assert not {"save_draft", "save_draft_as"} & set(server.tools())
+    result = _resume(server, bundle_dir, tmp_path, api=REMOTE, save=True)
+    assert result.passed and result.saved_version_id == result.version_id
+    assert "save_draft" in server.tools()
+    server.calls.clear()
+    assert _resume(server, bundle_dir, tmp_path, api=REMOTE, save=True).passed  # already saved: re-diffed only
+    assert "save_draft" not in server.tools()
 
 
 def test_resume_refuses_ambiguous_assets_and_another_projects_maps(bundle_dir: Path, tmp_path: Path) -> None:
