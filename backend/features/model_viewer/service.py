@@ -34,7 +34,11 @@ log = structlog.get_logger(__name__)
 
 
 def hbjson_file_public(row: dict[str, Any]) -> HbjsonFilePublic:
-    return HbjsonFilePublic.model_validate(row)
+    public = {key: value for key, value in row.items() if key != "extraction_parser_version"}
+    if row["extraction_status"] == "failed" and not model_data.is_current_failure(row):
+        # Failed under an older parser: the next /model_data read retries it (D-16).
+        public.update(extraction_status="pending", extraction_error=None)
+    return HbjsonFilePublic.model_validate(public)
 
 
 def list_files(access: ProjectAccess) -> HbjsonFileListResponse:

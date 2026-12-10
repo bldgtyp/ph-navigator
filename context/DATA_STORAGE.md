@@ -304,6 +304,10 @@ already-extracted model keeps the old one. So:
   (fall back to an "unassigned" rendering rather than throwing).
 - The read path self-heals only when the row is **not** `'success'` **or** the
   bytes are missing — never when the artifact is merely schema-stale.
+- A `'failed'` row is permanent only under the parser that failed it:
+  `extraction_parser_version` records the parsing libraries and patch revision
+  (`extraction.PARSER_VERSION`). After a library bump, older failures list as
+  `'pending'` and the next read parses them again; no manual reset is needed.
 
 To force re-extraction (dev or prod), do either:
 
