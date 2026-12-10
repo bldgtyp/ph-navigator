@@ -19,7 +19,7 @@ from features.project_document.templates import empty_project_document
 from features.projects.models import CreateProjectRequest
 from scripts import v0_load
 from scripts._v0_load_bundle import load_bundle
-from scripts._v0_load_client import LoadError
+from scripts._v0_load_client import LoadError, ToolError
 from scripts._v0_load_merge import MergePhn, finish_merge, merge
 from scripts._v0_load_run import LoadResult, Log, PreflightFailed
 from tests import test_v0_load
@@ -51,19 +51,22 @@ class MergeServer(FakeServer):
         self.project_meta = {"id": PID, "bt_number": BT, "name": "Prod", "phius_dropbox_url": None}
         self.on_replace: Any = None
         self.location_epw: str | None = None
+        self.version_etag = "ve"
+        self.locked = False
 
     def _open_draft(self) -> None:
         if not self.has_draft:
             self.body, self.has_draft = copy.deepcopy(self.saved_body), True
 
     def t_get_project(self, _: dict[str, Any]) -> Any:
-        return {"project": dict(self.project_meta), "active_version": {"id": self.active}, "versions": []}
+        active = {"id": self.active, "locked": self.locked}
+        return {"project": dict(self.project_meta), "active_version": active, "versions": []}
 
     def t_get_document(self, args: dict[str, Any]) -> Any:
-        draft = self.has_draft and args["version_id"] == self.active
+        draft = self.has_draft and args["version_id"] == "ver_prod"
         body = self.body if draft else self.saved_body
         return {
-            "version_body_etag": "ve",
+            "version_body_etag": self.version_etag,
             "draft_etag": "de" if draft else None,
             "source": "draft" if draft else "version",
             "body": copy.deepcopy(body),
@@ -166,9 +169,10 @@ def test_finish_after_a_browser_save_verifies_the_saved_version_and_keeps_existi
     bundle_dir: Path, tmp_path: Path
 ) -> None:
     server = MergeServer()
+    server.status = [{"id": "st_own", "title": "Own step"}]
     _merge(server, bundle_dir, tmp_path)
     server.saved_body, server.has_draft = copy.deepcopy(server.body), False  # the owner saved it in the browser
-    server.status = [{"id": "st_own", "title": "Own step"}]
+    server.version_etag = "ve2"
     result = _finish(server, bundle_dir, tmp_path)
     assert result.passed and "save_draft_as" not in server.tools()
     assert "create_status_items" not in server.tools()
@@ -186,9 +190,63 @@ def test_finish_refuses_when_another_version_was_saved_since_run_one(bundle_dir:
     server = MergeServer()
     _merge(server, bundle_dir, tmp_path)
     server.active = "ver_someone_else"
-    with pytest.raises(LoadError, match="another version was saved"):
+    with pytest.raises(LoadError, match="saved since run 1"):
         _finish(server, bundle_dir, tmp_path)
     assert "save_draft_as" not in server.tools()
+
+
+def test_finish_refuses_when_production_was_saved_in_place_since_run_one(bundle_dir: Path, tmp_path: Path) -> None:
+    server = MergeServer()
+    _merge(server, bundle_dir, tmp_path)
+    server.version_etag = "ve_edited"
+    with pytest.raises(LoadError, match="saved since run 1"):
+        _finish(server, bundle_dir, tmp_path)
+    assert server.has_draft and "save_draft_as" not in server.tools()
+
+
+def test_finish_runs_again_after_stopping_past_its_save(
+    bundle_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = MergeServer()
+    _merge(server, bundle_dir, tmp_path)
+
+    def refuse(_: dict[str, Any]) -> Any:
+        raise test_v0_load._Refuse("epw_unreadable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(server, "t_attach_weather_source", refuse)
+        with pytest.raises(ToolError):
+            _finish(server, bundle_dir, tmp_path)
+    assert server.active == "ver_merge" and len(server.status) == 2
+    result = _finish(server, bundle_dir, tmp_path)
+    assert result.passed and result.saved_version_id == "ver_merge" and server.weather_ref
+    assert server.tools().count("save_draft_as") == 1 and len(server.status) == 2
+
+
+def test_finish_rerun_reports_partial_status_items(bundle_dir: Path, tmp_path: Path) -> None:
+    server = MergeServer()
+    _merge(server, bundle_dir, tmp_path)
+    _finish(server, bundle_dir, tmp_path)
+    server.status.pop()
+    result = _finish(server, bundle_dir, tmp_path)
+    assert not result.passed and result.status_mismatches == 1
+
+
+def test_finish_refuses_an_active_version_that_does_not_hold_the_merge(bundle_dir: Path, tmp_path: Path) -> None:
+    server = MergeServer()
+    _merge(server, bundle_dir, tmp_path)
+    server.has_draft, server.active = False, "ver_other"  # draft discarded, another version active
+    with pytest.raises(LoadError, match="differs"):
+        _finish(server, bundle_dir, tmp_path)
+    assert "create_status_items" not in server.tools() and "attach_weather_source" not in server.tools()
+
+
+def test_a_locked_active_version_stops_preflight(bundle_dir: Path, tmp_path: Path) -> None:
+    server = MergeServer()
+    server.locked = True
+    with pytest.raises(PreflightFailed, match="preflight"):
+        _merge(server, bundle_dir, tmp_path)
+    assert "create_asset_upload_intents" not in server.tools()
 
 
 def test_the_guard_refuses_a_forbidden_tool_before_sending_it() -> None:

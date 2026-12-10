@@ -14,9 +14,10 @@ Two runs, because there is no resume and no undo but ``discard_draft``:
    still the one run 1 read, verify the draft again, Save As, read the saved
    version back, then the project-level steps no draft can undo: status items
    (only when the project has none) and the weather file (only when the project
-   has neither a weather source nor a location EPW). If the owner saved the
-   draft in the browser, the saved version is verified instead and Save As is
-   skipped. No agent tool sets a Phius Dropbox link on an existing project, so a
+   has neither a weather source nor a location EPW). If no draft is left (the
+   owner saved it in the browser, or an earlier ``--finish`` stopped after its
+   Save As), the active version is verified instead and Save As is skipped, so a
+   stopped run 2 can be run again. No agent tool sets a Phius Dropbox link on an existing project, so a
    merge never does.
 
 ``MergePhn`` refuses, before sending, any tool outside the stage's allow-list and
@@ -60,7 +61,8 @@ from scripts._v0_load_envelope import (
 )
 from scripts._v0_load_files import PutBytes, upload_files
 from scripts._v0_load_preflight import CATALOG_LIMIT, resolve_by_name
-from scripts._v0_load_run import ID_MAPS_FILE, LoadResult, Log, PreflightFailed, _write, load_status_items, save_id_maps
+from scripts._v0_load_resume import resume_status_items
+from scripts._v0_load_run import ID_MAPS_FILE, LoadResult, Log, PreflightFailed, _write, save_id_maps
 from scripts._v0_transform_targets import TargetTable
 
 # Row tables a merge may fill. Never the window family (apertures, frames, glazings, install types).
@@ -126,6 +128,12 @@ def _node(doc: dict[str, Any], path: tuple[str, ...]) -> Any:
     for part in path:
         node = node[part]
     return node
+
+
+def _active_version(project: dict[str, Any]) -> dict[str, Any]:
+    if not (active := project.get("active_version")):
+        raise LoadError("the project has no active version")
+    return active
 
 
 def merge_tables(bundle: Bundle) -> list[TargetTable]:
@@ -221,9 +229,12 @@ async def merge_preflight(phn: Phn, bundle: Bundle, project_id: str, bt_number: 
     project = await phn.call("get_project", {"project_id": project_id})
     if (number := str(project["project"].get("bt_number"))) != bt_number:
         raise LoadError(f"project {project_id} holds number {number!r}, not {bt_number!r}; not merging")
-    phn.project_id, phn.version_id = project_id, project["active_version"]["id"]
+    active = _active_version(project)
+    phn.project_id, phn.version_id = project_id, active["id"]
     doc = await phn.document()
     problems: list[str] = []
+    if active.get("locked"):
+        problems.append("the active version is locked: a merge cannot write a draft on it")
     if doc.get("source") != "version":
         problems.append("the token owner already has a draft on this project: a merge needs a clean start")
     before = body_of(doc)
@@ -268,7 +279,17 @@ async def merge(
     phn.stage = "draft"
     log(f"merge into project {project_id}: preflight (no writes)")
     before, maps = await merge_preflight(phn, bundle, project_id, bt_number)
-    _write(out_dir / BEFORE_FILE, {"project_id": project_id, "version_id": phn.version_id, "document": before})
+    listed = (await phn.call("list_status_items", {"project_id": project_id}))["items"]
+    _write(
+        out_dir / BEFORE_FILE,
+        {
+            "project_id": project_id,
+            "version_id": phn.version_id,
+            "version_etag": phn.version_etag,
+            "status_items": len(listed),
+            "document": before,
+        },
+    )
     result = LoadResult(project_id=project_id, version_id=phn.version_id)
     save_id_maps(out_dir, phn, maps, "catalog")
 
@@ -335,11 +356,7 @@ async def finish_merge(
     project = await phn.call("get_project", {"project_id": project_id})
     if (number := str(project["project"].get("bt_number"))) != bt_number:
         raise LoadError(f"project {project_id} holds number {number!r}, not {bt_number!r}")
-    if project["active_version"]["id"] != saved["version_id"]:
-        raise LoadError(
-            f"the active version is {project['active_version']['id']}, not {saved['version_id']} that run 1 read: "
-            "another version was saved since; nothing was saved"
-        )
+    active_id = _active_version(project)["id"]
     phn.project_id, phn.version_id = project_id, saved["version_id"]
     if problems := verify_files(weather_plan(bundle), bundle.snapshot_root):
         raise PreflightFailed(problems)
@@ -347,6 +364,11 @@ async def finish_merge(
     current = await phn.document()
 
     if current.get("source") == "draft":
+        if active_id != saved["version_id"] or phn.version_etag != saved["version_etag"]:
+            raise LoadError(
+                f"the project was saved since run 1 read version {saved['version_id']} (active: {active_id}): "
+                "the draft would drop those edits; nothing was saved"
+            )
         log("verify the reviewed draft")
         await verify_merge(phn, bundle, maps, before, body_of(current), result, out_dir, log)
         if not result.passed:
@@ -358,8 +380,8 @@ async def finish_merge(
         phn.version_id = result.saved_version_id = new_id
         log(f"saved version {save_as!r}: {phn.version_id}")
     else:
-        log(f"no draft left: the merge was already saved into {phn.version_id}; verifying that version")
-        result.saved_version_id = phn.version_id
+        phn.version_id = result.version_id = result.saved_version_id = active_id
+        log(f"no draft left: verifying that active version {active_id} holds the merge")
     phn.stage = "draft"  # reads only until the project stage
     version = await phn.call("get_document", {"project_id": project_id, "version_id": result.saved_version_id})
     if version.get("source") != "version":
@@ -369,11 +391,10 @@ async def finish_merge(
         raise LoadError(f"saved version {result.saved_version_id} differs; inspect it before anything else")
 
     phn.stage = "project"
-    listed = (await phn.call("list_status_items", {"project_id": project_id}))["items"]
-    if listed:
-        log(f"status items: the project holds {len(listed)}; none created")
-    else:
-        result.status_mismatches = await load_status_items(phn, bundle, log)
+    if saved["status_items"]:
+        log(f"status items: the project held {saved['status_items']} before the merge; none created")
+    else:  # creates them, or after a stopped run 2 compares what it created
+        result.status_mismatches = await resume_status_items(phn, bundle, log)
     result.file_problems = await _weather(phn, bundle, put, log)
     result.passed = not (result.status_mismatches or result.file_problems)
     _write(out_dir / "load_calls.json", [c.__dict__ for c in phn.calls])
