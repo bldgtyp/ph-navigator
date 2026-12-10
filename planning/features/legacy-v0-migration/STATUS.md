@@ -71,9 +71,13 @@ first load stopped partway; its partial project was hard-deleted on Ed's
 approval and the project reloaded. Transform and loader fixes found on the
 way are on the migration branch (`380a8bc8`, `34104515`, `091e210f`,
 `4a3fb72a`, `25e4923c`). From Wave B the loader saves its own PASS loads
-(`--save`, authorized by Ed 2026-12-10; phase-05 §5). **Wave B prepared (2026-12-10), not loaded:** all four bundles built with
-Ed's answers; 2310 needs 11 Kawneer catalog rows (import files ready). Loading
-waits on John approving his own project-create token (next session). The project-create
+(`--save`, authorized by Ed 2026-12-10; phase-05 §5). **Wave B in progress (2026-12-10):** John approved his token. 2324 and
+2535 loaded, verified and saved by the loader (`--save`, first production
+use; saved versions re-diffed clean; owner John). 2213 loaded with a clean
+diff but its old HBJSON (schema 1.53.1) fails extraction on a no-mass
+material without `divisions` (honeybee-ph reads that key strictly); its draft
+is unsaved pending a fix. 2310 waits on 11 Kawneer catalog rows (import files
+ready). The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.
