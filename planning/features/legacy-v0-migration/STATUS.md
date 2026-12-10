@@ -91,7 +91,15 @@ created in production. Transform fixes on the branch: CONFIG/HBJSON tables match
 name as well as V0 key; a CONFIG section held as a one-item list (`5522f8e5`);
 `exclude_records` drops a model row (`c130e44c`; 2608's only model row was copied
 from 2601's base, loaded with no model on Ed's answer); Airtable frames or glazings
-aliased to one catalog row become one project row (`76d12f0d`). Next: Wave D. The project-create
+aliased to one catalog row become one project row (`76d12f0d`). **Wave D complete
+(2026-12-10):** the three projects already in production (D-4), all backed up first.
+2524 left as is (production canonical); 2536 three thermal-bridge psi values filled;
+2242 merged with the loader's new merge mode
+([#139](https://github.com/bldgtyp/ph-navigator/pull/139), squash `c0720293`): legacy
+rows into the empty tables, production's windows and model untouched. The saved version
+verified with 0 differences in both parts; 10 status items and the weather source
+attached. The draft was already saved into «Working» when the finish run started, so no
+separate «V0 merge» version exists. Next: Wave E (2211). The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.
@@ -375,3 +383,5 @@ cleared) and a membrane layer's thickness (restored after the pick).
 | 2026-12-09 | Production deploy of #129 and #131 | Deploy Production workflow dispatched from `main` on Ed's request (run 48396657112); only these two PRs were undeployed (production was at `9983adb7`). Migration 20261202_0015 changes two CHECK constraints only and has a downgrade, so no manual backup beyond PITR and the nightly dump | Run green. API `/api/v1/version` and web `/version.json` both `bea03971`; `/ready` 200 with `db: true`; www and v0 200. The migration ran (the service migrates before it starts). Not verified: the new tools in production's `tools/list`; checked at the first Phase 4 call, which needs a `project:create` token Ed approves |
 | 2026-12-09 | Phase 4: pilot loaded into production | D-6 freshness check first: every Airtable table the pilot reads (20 V0-route, 3 direct) re-read and compared record by record: 23 of 23 equal, so the bundle stood. Loader run with a user-scoped token holding `project:create` that Ed approved (separate credential file). It created the project and loaded everything through the weather source, then stopped on a client-side transport error before the status items (server logs: no error, and the request never arrived). Status-item step re-run alone: 8 created, 0 mismatches. Id maps rebuilt read-only (catalog by preflight, frames and glazings by catalog record, assets by SHA-256) and the loader's own verify run on the draft | Pass: 0 unexpected, 54 allowed; counts equal; 21 of 21 assemblies and 36 of 36 window types equal the report; status, model, weather and project metadata equal; 132 files attached. Draft unsaved; project id in the private ledger |
 | 2026-12-09 | Phase 4: pilot accepted | Ed reviewed and saved the draft. Read back from production: one version, "Working", no draft open; the loader's verify re-run on the saved version | 0 unexpected, 54 allowed; counts, computed values, status, model, weather and metadata equal. Phase 4 exit met; loader lessons are the follow-ups above |
+| 2026-12-10 | Merge mode review (#139) | Gemini (gemini-4-neon-xhigh, findings checked by Claude Sonnet) on `cdc338af`, then on the fixes `0b74946e` | Round 1: 1 P1 (a finish run stopped after its save could not be rerun) and recovery gaps, fixed with tests. Round 2: no P0/P1; three edge cases left (mistyped `--finish`, a bundle with no status items, a save landing during the finish run). Backend 2,227 passed, 7 skipped; CI green |
+| 2026-12-10 | Wave D: 2242 merged in production | Loader `--merge-into` (draft), Ed's review, then `--finish` | Draft and saved version: part A 0, part B 0; no placeholder ids left; R equal. 57 files uploaded for the rows; 10 status items created, 0 mismatches; weather source attached and read back. Saved in «Working», not as a named version |
