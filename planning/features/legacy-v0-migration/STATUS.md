@@ -59,8 +59,11 @@ project's "Working" version (not a separate "V0 import" version; cosmetic).
 The loader follow-ups below are fixed and merged into the migration branch
 (#132, 2026-12-09). **Phase 5 run sheet approved 2026-12-09**
 ([`phases/phase-05-remaining-projects.md`](phases/phase-05-remaining-projects.md)).
-Next: its §3 work (fix PR, Airtable window builder, equipment single-select
-fix with a production deploy), then Wave A. The project-create
+§3 work merged 2026-12-09: the tool fixes and standing answers (#133,
+`07ec62e5`) and the Airtable window builder (#135, `e40e1e0b`) into the
+migration branch; the equipment single-select fix (#134, `acbb9261`) into
+`main`, **not yet deployed**. Next: deploy #134 to production (on Ed's
+request), then Wave A. The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.
@@ -207,8 +210,8 @@ on stubs, 4 more from the first review round failed before their fixes,
 ## Known follow-ups in the tools (before Phase 5)
 
 Found by the simplify review on 2026-12-02; none changes the pilot's
-output. **All five fixed on branch `fix/v0-phase5-tool-fixes`** (Phase 5
-§3.1; pull request into the migration branch, not merged), each with a
+output. **All five fixed in #133** (Phase 5 §3.1; merged into the migration
+branch 2026-12-09), each with a
 test that failed first. The real snapshots hold every current-step value
 as text and every model-file date in ISO form, so no project's status
 items or latest model file change.
@@ -225,7 +228,7 @@ items or latest model file change.
   comments; the download-host check accepts lookalike subdomains of two
   allowlisted hosts.
 
-## Phase 5 §3.1 on branch (2026-12-09)
+## Phase 5 §3.1 merged (#133, 2026-12-09)
 
 - The two #132 review follow-ups are covered by tests and needed no fix:
   a maps file without a `steps` list rebuilds every map from the project;
@@ -251,7 +254,7 @@ items or latest model file change.
   heat-pump layout, and tables that may have a target (heater and
   heat-pump variants, the Wave C window tables until §3.2).
 
-## Phase 5 §3.2 on branch (2026-12-09)
+## Phase 5 §3.2 merged (#135, 2026-12-09)
 
 Window types from the Airtable unit, frame-type and glazing-type tables, for
 projects whose V0 holds none (`_v0_transform_airtable_windows.py`, map
