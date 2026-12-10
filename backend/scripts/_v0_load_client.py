@@ -215,6 +215,7 @@ READ_TOOLS = frozenset(
         "get_document",
         "get_envelope_assembly_thermal",
         "get_project",
+        "get_project_location",
         "list_assets",
         "list_catalog_frame_types",
         "list_catalog_glazing_types",

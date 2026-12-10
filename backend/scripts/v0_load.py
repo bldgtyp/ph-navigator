@@ -30,6 +30,11 @@ none, and verifies the draft (``scripts/_v0_load_resume.py``).
 
 The MCP session is reopened once when it breaks under a call that was never
 sent or only reads; a write broken in flight stops the load for ``--resume``.
+
+``--merge-into <project id>`` instead fills the empty tables of a project that
+already exists (decision D-4), in two runs: the first writes the draft and stops
+for the owner's review; ``--finish --save-as <name>`` verifies it again, saves it
+and runs the project-level steps (``scripts/_v0_load_merge.py``).
 """
 
 from __future__ import annotations
@@ -52,6 +57,7 @@ from scripts._v0_load_client import (
     read_credentials,
     reconnecting_session,
 )
+from scripts._v0_load_merge import MergePhn, finish_merge, merge
 from scripts._v0_load_resume import resume
 from scripts._v0_load_run import LoadOptions, Log, PreflightFailed, check_save_options, clear_evidence, load
 
@@ -59,6 +65,15 @@ from scripts._v0_load_run import LoadOptions, Log, PreflightFailed, check_save_o
 async def _run(args: argparse.Namespace, log: Log) -> int:
     if args.resume is not None and not args.resume.strip():
         raise LoadError("--resume needs a project id")
+    if args.merge_into is not None:
+        if not args.merge_into.strip():
+            raise LoadError("--merge-into needs a project id")
+        if args.resume is not None or args.save:
+            raise LoadError("--merge-into takes neither --resume nor --save")
+        if args.finish != (args.save_as is not None):
+            raise LoadError("a merge saves only in its --finish run, which needs --save-as")
+    elif args.finish:
+        raise LoadError("--finish belongs to --merge-into")
     credentials = read_credentials(args.credentials)
     bundle = load_bundle(args.bundle, args.snapshot_root)
     options = LoadOptions(
@@ -78,7 +93,16 @@ async def _run(args: argparse.Namespace, log: Log) -> int:
 
         async with reconnecting_session(lambda: open_session(credentials)) as session:
             phn = Phn(session)
-            if args.resume is not None:  # an empty id must never fall through to a load that creates a project
+            if args.merge_into is not None:
+                pid = args.merge_into.strip()
+                phn = MergePhn(session)
+                if args.finish:
+                    result = await finish_merge(
+                        phn, bundle, pid, options.bt_number, options.out_dir, args.save_as, put, log
+                    )
+                else:
+                    result = await merge(phn, bundle, pid, options.bt_number, options.out_dir, put, log)
+            elif args.resume is not None:  # an empty id must never fall through to a load that creates a project
                 result = await resume(phn, bundle, options, args.resume, log)
             else:
                 try:
@@ -106,12 +130,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--save", action="store_true", help="after a PASS, save the draft into the active version")
     parser.add_argument("--save-as", help="after a PASS, save the draft as this new named version")
     parser.add_argument("--resume", metavar="PROJECT_ID", help="finish and verify a stopped load of this project")
+    parser.add_argument(
+        "--merge-into", metavar="PROJECT_ID", help="fill the empty tables of this existing project (D-4)"
+    )
+    parser.add_argument("--finish", action="store_true", help="with --merge-into: verify, save as, project steps")
     args = parser.parse_args(argv)
 
     out_dir: Path = args.out_dir or args.bundle
     out_dir.mkdir(parents=True, exist_ok=True)
     # Before anything can fail: no earlier run's PASS survives a failed attempt. A resume keeps the id maps.
-    clear_evidence(out_dir, keep_id_maps=args.resume is not None)
+    # A merge keeps them too: run 2 needs run 1's, and a mistaken rerun of run 1 must not strand its draft.
+    clear_evidence(out_dir, keep_id_maps=args.resume is not None or args.merge_into is not None)
     with (out_dir / "load.log").open("a") as stream:
         log = Log(stream)
         try:
