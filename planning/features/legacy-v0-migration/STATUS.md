@@ -63,12 +63,16 @@ The loader follow-ups below are fixed and merged into the migration branch
 `07ec62e5`) and the Airtable window builder (#135, `e40e1e0b`) into the
 migration branch; the equipment single-select fix (#134, `acbb9261`) into
 `main`, deployed to production 2026-12-09 (`acbb9261`, API and web
-confirmed). **Wave A in progress (2026-12-09):** 4 of 9 loaded, verified
-(PASS) and saved by Ed (into "Working", as for the pilot; saved versions
-re-diffed with 0 unexpected differences);
-the other 5 wait on two catalog rows for V0's placeholder frame and glazing
-(Ed chose to add them with V0's values). Three transform fixes found on the
-way are on the migration branch (`380a8bc8`, `34104515`, `091e210f`). The project-create
+confirmed). **Wave A in progress (2026-12-09):** 8 of 9 loaded and verified (PASS):
+4 saved by Ed (into "Working", as for the pilot; saved versions re-diffed
+with 0 unexpected differences), 4 drafts awaiting his review. Ed added two
+catalog rows for V0's placeholder frame and glazing by catalog import
+(agents have no catalog write: #136). 2540's first load stopped at the
+manufacturer filter (a picked glazing's manufacturer was not enabled;
+transform fixed); its partial project is soft-deleted but still holds the
+number, so the reload waits on Ed approving a hard delete. Transform fixes
+found on the way are on the migration branch (`380a8bc8`, `34104515`,
+`091e210f`, `4a3fb72a`). The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.
