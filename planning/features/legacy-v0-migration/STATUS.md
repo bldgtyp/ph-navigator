@@ -99,7 +99,14 @@ aliased to one catalog row become one project row (`76d12f0d`). **Wave D complet
 rows into the empty tables, production's windows and model untouched. The saved version
 verified with 0 differences in both parts; 10 status items and the weather source
 attached. The draft was already saved into «Working» when the finish run started, so no
-separate «V0 merge» version exists. Next: Wave E (2211). The project-create
+separate «V0 merge» version exists. **Wave E complete (2026-12-10):** 2211, the
+old-layout project, loaded into local dev first, then as a production draft; Ed reviewed
+it and the loader saved it into «Working»; the saved version re-diffed with 0 unexpected
+differences. It needed no transform code: a private script reshapes its Airtable base
+into the V0 snapshot shape. Ed imported its 22 catalog rows (20 frames, 2 glazings).
+**All 28 projects are now migrated (24) or not migrating (4), so Phase 5's exit is
+met.** Next: Phase 5 closeout (revoke the project-create tokens, merge this branch), then
+Phase 6. The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.
@@ -138,7 +145,7 @@ into Phase 4.
 | D-5 | Data with no target table (PRD §3.3) | **Decided 2026-12-09:** the default. It stays in Airtable and the snapshot; this packet adds no tables, the pilot's certification RFI tracker included. Once Airtable is retired the snapshot is the only copy |
 | D-6 | Freeze date for V0 edits, per owner | **Decided 2026-12-02:** V0 is already frozen. Nobody edits or adds data in it; it is still read. V0 rows from the 2026-12-02 dump are final. This says nothing about the Airtable bases, which may still be edited: Airtable records are read again just before each project's transform and load |
 | D-7 | Placeholder / test projects in V0 | **Decided 2026-12-09:** the one candidate in the ledger is `not migrating`; its snapshot is kept |
-| D-8 | Old-layout project: frame rows exist but no glazing table | **Decided 2026-12-09:** the project used two glazings, one per window manufacturer; add both from their datasheets (paths and values in the ledger). Neither is in the production catalog, and a pick needs a catalog row, so both rows must be added to the catalog before its Phase 5 load |
+| D-8 | Old-layout project: frame rows exist but no glazing table | **Decided 2026-12-09:** the project used two glazings, one per window manufacturer; add both from their datasheets (paths and values in the ledger). Neither is in the production catalog, and a pick needs a catalog row, so both rows must be added to the catalog before its Phase 5 load. **Done 2026-12-10:** both rows imported and the project loaded |
 | D-9 | Route for reading Airtable directly (schema, unmapped tables, replaced tables, the unlinked base) | **Decided 2026-12-02:** read-only, with access that already exists; no new credential and no secret written to disk. Method in the ledger; the script is private and stays out of the repository |
 | D-10 | When to commit the extractor | **Decided 2026-12-02:** committed with the packet and the transform on a feature branch, on Ed's instruction |
 
@@ -385,3 +392,4 @@ cleared) and a membrane layer's thickness (restored after the pick).
 | 2026-12-09 | Phase 4: pilot accepted | Ed reviewed and saved the draft. Read back from production: one version, "Working", no draft open; the loader's verify re-run on the saved version | 0 unexpected, 54 allowed; counts, computed values, status, model, weather and metadata equal. Phase 4 exit met; loader lessons are the follow-ups above |
 | 2026-12-10 | Merge mode review (#139) | Gemini (gemini-4-neon-xhigh, findings checked by Claude Sonnet) on `cdc338af`, then on the fixes `0b74946e` | Round 1: 1 P1 (a finish run stopped after its save could not be rerun) and recovery gaps, fixed with tests. Round 2: no P0/P1; three edge cases left (mistyped `--finish`, a bundle with no status items, a save landing during the finish run). Backend 2,227 passed, 7 skipped; CI green |
 | 2026-12-10 | Wave D: 2242 merged in production | Loader `--merge-into` (draft), Ed's review, then `--finish` | Draft and saved version: part A 0, part B 0; no placeholder ids left; R equal. 57 files uploaded for the rows; 10 status items created, 0 mismatches; weather source attached and read back. Saved in «Working», not as a named version |
+| 2026-12-10 | Wave E: 2211 loaded and saved in production | Capture re-read from Airtable (13 of 13 tables equal); loader into local dev, then production draft; Ed's review; `--resume --save`; independent read-back of the saved version | Local and production: 0 unexpected, 44 allowed; counts, computed values and status equal; no draft left; owner Ed. 21 files, 10 status items |
