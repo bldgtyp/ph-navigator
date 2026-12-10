@@ -63,7 +63,11 @@ The loader follow-ups below are fixed and merged into the migration branch
 `07ec62e5`) and the Airtable window builder (#135, `e40e1e0b`) into the
 migration branch; the equipment single-select fix (#134, `acbb9261`) into
 `main`, deployed to production 2026-12-09 (`acbb9261`, API and web
-confirmed). Next: Wave A. The project-create
+confirmed). **Wave A in progress (2026-12-09):** 4 of 9 loaded to
+production drafts and verified (PASS), awaiting Ed's review and Save As;
+the other 5 wait on two catalog rows for V0's placeholder frame and glazing
+(Ed chose to add them with V0's values). Three transform fixes found on the
+way are on the migration branch (`380a8bc8`, `34104515`, `091e210f`). The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.
