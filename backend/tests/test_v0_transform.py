@@ -663,6 +663,15 @@ def test_filter_names_are_ordered_as_the_server_stores_them(config: TransformCon
     assert filters["glazing_manufacturers_enabled"] == ["smartwin", "Viking", "ZOLA"]  # casefold order, one per name
 
 
+def test_a_used_manufacturer_the_filter_leaves_out_is_enabled(config: TransformConfig) -> None:
+    rows = [{"id": 1, "manufacturer": "Nobody", "filter_type": "glazing", "is_enabled": True}]
+    _write(config.snapshot_root / BT / "v0" / "project_manufacturer_filters.json", rows)
+    aliases = {"glazing_types": {"GLASS MISS": "Glass Hit"}}  # a pick from «Glass Co»
+    _edit_json(config.snapshot_root / BT / "map-override.json", catalog_aliases=aliases)
+    filters = _doc(build_bundle(config, BT))["tables"]["manufacturer_filters"]
+    assert filters["glazing_manufacturers_enabled"] == ["Glass Co", "Nobody"]  # the server refuses to strand a pick
+
+
 def test_standing_answers_in_the_default_map_apply_unless_the_override_answers(config: TransformConfig) -> None:
     standing = {"Evidence status": "standing: as listed", "project:client": "standing: left empty"}
     _edit_json(config.maps_dir / "default-map.json", confirmed=standing)

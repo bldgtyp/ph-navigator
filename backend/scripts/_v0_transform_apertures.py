@@ -246,6 +246,18 @@ def _build_filters(snap: Snapshot, resolver: CatalogResolver, result: EnvelopeRe
             "The target filters by exact name, so they match no catalog row."
         )
     has = {kind: any(r.filter_type == kind for r in rows) for kind in ("frame", "glazing")}
+    for kind, picks in (("frame", result.frames), ("glazing", result.glazings)):
+        enabled = by_type[kind]
+        if not has[kind]:
+            continue
+        stranded = sorted({str(p.manufacturer) for p in picks if p.manufacturer and p.manufacturer not in enabled})
+        if stranded:
+            by_type[kind] = _server_order([*enabled, *stranded])
+            report.warn(
+                f"Manufacturer filter ({kind}): enabled {', '.join(enabled)}, but used {kind}s come from "
+                f"{', '.join(stranded)}. The target refuses a filter that leaves out a picked "
+                "manufacturer, so these are enabled too."
+            )
     if rows:
         result.manufacturer_filters = ManufacturerFilters(
             frame_manufacturers_enabled=by_type["frame"] if has["frame"] else None,
@@ -259,15 +271,3 @@ def _build_filters(snap: Snapshot, resolver: CatalogResolver, result: EnvelopeRe
             rows_out=1 if rows else 0,
         )
     )
-    for kind, picks in (("frame", result.frames), ("glazing", result.glazings)):
-        enabled = by_type[kind]
-        if not has[kind]:
-            continue
-        stranded = sorted({str(p.manufacturer) for p in picks if p.manufacturer and p.manufacturer not in enabled})
-        if stranded:
-            report.warn(
-                f"Manufacturer filter ({kind}): enabled {', '.join(enabled)}, but used {kind}s come from "
-                f"{', '.join(stranded)}. "
-                "The target compares names exactly, so these picks would be filtered out of the picker; "
-                "existing picks are kept."
-            )
