@@ -422,7 +422,7 @@ def build_bundle(config: TransformConfig, bt_number: str) -> Bundle:
     if windows is not None and windows.inherited is not None:
         report.inherited.append(windows.inherited)  # after the mapped tables' "Inherited rows" question
     _dispose_other_tables(snap, mapfile, tables.plans, windows.table_ids if windows else {}, assets, report)
-    model_files = build_model_files(snap, mapfile.hbjson_table, assets, report)
+    model_files = build_model_files(snap, mapfile.hbjson_table, assets, report, override.exclude_records)
 
     labels = {target: source.split(":", 1)[-1] for source, target in {**env.id_map, **tables.id_map}.items()}
     validated = validate_document(doc.model_dump(mode="json"), labels, report)

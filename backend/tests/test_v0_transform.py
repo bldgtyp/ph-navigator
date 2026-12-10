@@ -628,6 +628,25 @@ def test_the_latest_model_file_is_chosen_by_date_not_by_text(config: TransformCo
     assert [f["display_name"] for f in files if f["load"]] == ["October 2"]  # a datetime beats a plain date
 
 
+def test_an_excluded_model_row_is_left_out_and_the_next_latest_loads(config: TransformConfig) -> None:
+    fields = [_field("fldDn", "DISPLAY_NAME", "singleLineText"), _field("fldDate", "DATE", "date")]
+    records = [
+        {"id": rec("o"), "fields": {"DISPLAY_NAME": "Own", "DATE": "2025-09-01"}},
+        {"id": rec("c"), "fields": {"DISPLAY_NAME": "Copied", "DATE": "2026-01-15"}},
+    ]
+    _add_table(config, "tblHbjson0000001", "HBJSON", fields, records)
+    hbjson_map = {
+        "source": {"table_name": "HBJSON"},
+        "display_name_column": "DISPLAY_NAME",
+        "model_column": "HBJSON_FILE",
+        "date_column": "DATE",
+    }
+    _edit_json(config.maps_dir / "default-map.json", hbjson_table=hbjson_map)
+    _edit_json(config.snapshot_root / BT / "map-override.json", exclude_records={rec("c"): "another project's model"})
+    files = cast(list[dict[str, Any]], build_bundle(config, BT).files["hbjson_files.json"])
+    assert [(f["display_name"], f["load"]) for f in files] == [("Own", True)]
+
+
 def test_an_unresolved_link_is_listed_once_when_a_single_link_field_has_several(config: TransformConfig) -> None:
     path = config.snapshot_root / BT / "airtable" / "ROOMS_KEY.json"
     rooms = json.loads(path.read_text())

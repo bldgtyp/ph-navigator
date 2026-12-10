@@ -288,7 +288,11 @@ def _project_meta(
 
 
 def build_model_files(
-    snap: Snapshot, hmap: HbjsonTableMap | None, assets: AssetCollector, report: Report
+    snap: Snapshot,
+    hmap: HbjsonTableMap | None,
+    assets: AssetCollector,
+    report: Report,
+    exclude_records: dict[str, str] | None = None,
 ) -> list[ModelFile]:
     if hmap is None:
         return []
@@ -296,7 +300,13 @@ def build_model_files(
     table = next((t for t in snap.schema if hmap.source.matches(t.name, keys.get(t.id))), None)
     if table is None:
         return []
-    records = snap.records(table.id) or []
+    exclude = exclude_records or {}
+    records = []
+    for record in snap.records(table.id) or []:
+        if record.id in exclude:
+            report.warn(f"«{table.name}» {record.id}: model row left out by override: {exclude[record.id]}.")
+        else:
+            records.append(record)
     dated = sorted(records, key=lambda r: (*_date_key(r.fields.get(hmap.date_column or "")), r.id))
     latest = dated[-1].id if dated else None
     out: list[ModelFile] = []
