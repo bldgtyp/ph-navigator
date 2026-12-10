@@ -90,7 +90,8 @@ a CONFIG section held as a one-item list reads as its value (`5522f8e5`), and
 copied from 2601's base, loaded with no model on Ed's answer). Waiting on Ed's
 catalog import of 53 frame and glazing rows (45 frames, 8 glazings); then 2513
 loads as the checkpoint (unsaved until Ed reviews its windows), then 2140, 2305,
-2502, 2520. 2601 is parked: its assemblies wait on John's answer through Ed. The project-create
+2502, 2520. 2601 is excluded from the migration: a dead project, John's call via
+Ed (2026-12-10); nothing of it was created in production. The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.
