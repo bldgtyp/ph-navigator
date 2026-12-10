@@ -80,7 +80,17 @@ and vegetation materials (PH-Tools/honeybee_ph#153). Fixed upstream (honeybee-ph
 1.33.79), bumped in #137 and deployed; a failed extraction never retried, so
 #138 (retry when the parser versions change) was merged and deployed
 (`b49c38c8`). The model then extracted, and `--resume --save` passed and saved
-2213 (0 unexpected diffs). The project-create
+2213 (0 unexpected diffs). **Wave C in progress (2026-12-10):** all nine
+snapshots fresh; Ed answered every open decision in one round (private
+`WAVE-C-DECISIONS.md`). Three of John's projects without windows (2328, 2538,
+2608) loaded, verified and saved by the loader (0 unexpected diffs, owner John).
+Transform fixes on the branch: CONFIG/HBJSON tables match by name as well as V0 key,
+a CONFIG section held as a one-item list reads as its value (`5522f8e5`), and
+`exclude_records` can drop a model row (`c130e44c`; 2608's only model row was
+copied from 2601's base, loaded with no model on Ed's answer). Waiting on Ed's
+catalog import of 53 frame and glazing rows (45 frames, 8 glazings); then 2513
+loads as the checkpoint (unsaved until Ed reviews its windows), then 2140, 2305,
+2502, 2520. 2601 is parked: its assemblies wait on John's answer through Ed. The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.
