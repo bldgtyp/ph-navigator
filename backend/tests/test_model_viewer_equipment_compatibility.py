@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from features.model_viewer.extraction import ModelParseError, extract_model_data, parse_hb_model
+from features.model_viewer.extraction import (
+    ModelParseError,
+    _patch_empty_equipment_ph_properties,
+    extract_model_data,
+    parse_hb_model,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ph_nav_v2_example.hbjson"
 
@@ -45,6 +50,6 @@ def test_populated_equipment_extension_is_not_discarded() -> None:
     equipment = hbjson["properties"]["energy"]["program_types"][0]["electric_equipment"]
     equipment["properties"]["ph"] = {"type": "ElectricEquipmentPhProperties", "unknown_data": 1}
     original = deepcopy(hbjson)
-    with pytest.raises(ModelParseError, match="equipment_collection"):
-        parse_hb_model(hbjson)
+    assert _patch_empty_equipment_ph_properties(hbjson) == []
+    parse_hb_model(hbjson)
     assert hbjson == original
