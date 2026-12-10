@@ -103,6 +103,11 @@ def _date_key(text: object) -> tuple[bool, str]:
     return (moment is not None, moment.isoformat() if moment else str(text or ""))
 
 
+def _single(value: object) -> object:
+    """A one-item list (a multiple-select or link cell) reads as its item."""
+    return value[0] if isinstance(value, list) and len(value) == 1 else value
+
+
 def _config_rows(snap: Snapshot, cmap: ConfigTableMap) -> tuple[str, str, list[AirtableRecord]] | None:
     keys = snap.table_key_by_id
     for table in snap.schema:
@@ -129,7 +134,7 @@ def build_status_and_project(
         leftover: list[str] = []
         for record in records:
             key = str(record.fields.get(cmap.key_column, "")).strip()
-            section = str(record.fields.get(cmap.section_column, "")).strip()
+            section = str(_single(record.fields.get(cmap.section_column, ""))).strip()
             value = record.fields.get(cmap.value_column)
             if section == cmap.status_section and key == cmap.current_step_key:
                 current = _step_number(value)

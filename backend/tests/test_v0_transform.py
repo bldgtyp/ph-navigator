@@ -560,13 +560,13 @@ CONFIG_MAP = {
 }
 
 
-def _config_table(config: TransformConfig, current: object) -> None:
+def _config_table(config: TransformConfig, current: object, section: object = "CERT_STATUS") -> None:
     fields = [_field(f"fld{n}", n, "singleLineText") for n in ("FIELD_NAME", "VALUE", "SECTION")]
     steps = [
-        {"id": rec(str(n)), "fields": {"FIELD_NAME": f"STEP_{n}", "VALUE": f"Step {n}", "SECTION": "CERT_STATUS"}}
+        {"id": rec(str(n)), "fields": {"FIELD_NAME": f"STEP_{n}", "VALUE": f"Step {n}", "SECTION": section}}
         for n in (1, 2, 3)
     ]
-    now = {"FIELD_NAME": "CURRENT_STATUS", "VALUE": current, "SECTION": "CERT_STATUS"}
+    now = {"FIELD_NAME": "CURRENT_STATUS", "VALUE": current, "SECTION": section}
     name = {"FIELD_NAME": "PROJECT_NAME", "VALUE": "Demo From Config", "SECTION": "PROJ_DATA"}
     _add_table(
         config,
@@ -590,6 +590,16 @@ def test_a_current_step_that_is_not_a_finite_number_marks_nothing_done(
 @pytest.mark.parametrize("current", [2, 2.0, "2"])
 def test_a_numeric_current_step_marks_the_steps_up_to_it_done(config: TransformConfig, current: object) -> None:
     _config_table(config, current)
+    items = cast(list[dict[str, Any]], build_bundle(config, BT).files["status_items.json"])
+    assert [(i["source_key"], i["state"]) for i in items] == [
+        ("STEP_1", "done"),
+        ("STEP_2", "done"),
+        ("STEP_3", "todo"),
+    ]
+
+
+def test_a_config_section_held_as_a_one_item_list_reads_as_its_value(config: TransformConfig) -> None:
+    _config_table(config, 2, section=["CERT_STATUS"])
     items = cast(list[dict[str, Any]], build_bundle(config, BT).files["status_items.json"])
     assert [(i["source_key"], i["state"]) for i in items] == [
         ("STEP_1", "done"),
