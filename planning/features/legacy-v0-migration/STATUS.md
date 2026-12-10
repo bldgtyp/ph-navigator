@@ -63,8 +63,9 @@ The loader follow-ups below are fixed and merged into the migration branch
 `07ec62e5`) and the Airtable window builder (#135, `e40e1e0b`) into the
 migration branch; the equipment single-select fix (#134, `acbb9261`) into
 `main`, deployed to production 2026-12-09 (`acbb9261`, API and web
-confirmed). **Wave A in progress (2026-12-09):** 4 of 9 loaded to
-production drafts and verified (PASS), awaiting Ed's review and Save As;
+confirmed). **Wave A in progress (2026-12-09):** 4 of 9 loaded, verified
+(PASS) and saved by Ed (into "Working", as for the pilot; saved versions
+re-diffed with 0 unexpected differences);
 the other 5 wait on two catalog rows for V0's placeholder frame and glazing
 (Ed chose to add them with V0's values). Three transform fixes found on the
 way are on the migration branch (`380a8bc8`, `34104515`, `091e210f`). The project-create
