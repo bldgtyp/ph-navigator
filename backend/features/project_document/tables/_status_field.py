@@ -14,10 +14,11 @@ without-Datasheet table (pure dashboard accounting).
 
 Storage contract:
 - the option value lives in `row.custom_values["status"]`;
-- the option list lives in `single_select_options["<table_label>.status"]`,
-  the same `<table_label>.<field_key>` namespace the generic-table
-  validator resolves single-select option lists under (see
-  `_validators.validate_rows_custom_values`).
+- the option list lives in `single_select_options["<table_label>.status"]`.
+  On nested tables this is not the `<table_path>.<field_key>` namespace that
+  custom fields use (`ventilators.status` vs `equipment.ervs.cf_*`), so the
+  generic-table validator resolves `status` explicitly (see
+  `document_validation._built_in_option_keys`).
 """
 
 from __future__ import annotations
@@ -102,8 +103,6 @@ def status_option_key(table_name: str) -> str:
     """Build the namespaced `<table_label>.status` option-list key.
 
     `table_name` is the table's contract name / validation label (e.g.
-    `pumps`, `thermal_bridges`, `heat_pumps_outdoor_equip`), matching the
-    `<table_label>.<field_key>` key that `validate_rows_custom_values`
-    resolves single-select option lists under.
+    `pumps`, `thermal_bridges`, `heat_pumps_outdoor_equip`).
     """
     return f"{table_name}.{STATUS_FIELD_KEY}"

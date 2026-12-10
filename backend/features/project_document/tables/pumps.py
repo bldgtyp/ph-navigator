@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from features.project_document.custom_fields import (
     RESERVED_FIELD_KEY_RECORD_ID,
@@ -42,6 +42,10 @@ from features.project_document.options import option_list_key, read_option_list,
 from features.project_document.tables._attachment_fields import photo_field_def
 from features.project_document.tables._built_in_seeds import built_in_field_def
 from features.project_document.tables._fingerprint import compute_table_schema_fingerprint
+from features.project_document.tables._registry_helpers import (
+    coerce_custom_option_list_extras,
+    custom_option_lists_for_table,
+)
 from features.project_document.tables._status_field import status_field_def
 from features.project_document.tables.contracts import (
     InverseLinkField,
@@ -146,11 +150,16 @@ assert any(f.field_key == RESERVED_FIELD_KEY_RECORD_ID for f in PUMPS_BUILT_IN_F
 
 
 class PumpsSliceOptions(BaseModel):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
 
     pumps_device_type: list[SingleSelectOption] = Field(alias=PUMP_DEVICE_TYPE_OPTION_KEY)
     pumps_inside_outside: list[SingleSelectOption] = Field(alias=PUMP_INSIDE_OUTSIDE_OPTION_KEY)
     pumps_status: list[SingleSelectOption] = Field(alias=PUMP_STATUS_OPTION_KEY)
+
+    @model_validator(mode="after")
+    def _validate_namespaced_extras(self) -> PumpsSliceOptions:
+        coerce_custom_option_list_extras(self, table_path=_PUMPS_TABLE_PATH, table_label=PUMPS_TABLE_NAME)
+        return self
 
     def by_option_key(self) -> dict[str, list[SingleSelectOption]]:
         return {
@@ -158,6 +167,9 @@ class PumpsSliceOptions(BaseModel):
             PUMP_INSIDE_OUTSIDE_OPTION_KEY: self.pumps_inside_outside,
             PUMP_STATUS_OPTION_KEY: self.pumps_status,
         }
+
+    def custom_option_lists(self) -> dict[str, list[SingleSelectOption]]:
+        return dict(self.__pydantic_extra__ or {})
 
 
 class PumpsSliceReplaceRequest(BaseModel):
@@ -188,16 +200,20 @@ class PumpsSliceResponse(BaseModel):
 def apply_pumps_replace(body: ProjectDocumentV1, payload: BaseModel) -> ProjectDocumentV1:
     pumps_payload = cast(PumpsSliceReplaceRequest, payload)
     pump_options = pumps_payload.single_select_options.by_option_key()
+    custom_option_lists = pumps_payload.single_select_options.custom_option_lists()
     if (
         body.tables.equipment.pumps.rows == pumps_payload.pumps
         and body.tables.equipment.pumps.field_defs == pumps_payload.field_defs
         and all(body.single_select_options.get(key, []) == pump_options[key] for key in PUMP_OPTION_KEYS)
+        and all(body.single_select_options.get(key, []) == value for key, value in custom_option_lists.items())
     ):
         return body
 
     options = dict(body.single_select_options)
     for key in PUMP_OPTION_KEYS:
         options[key] = pump_options[key]
+    for key, value in custom_option_lists.items():
+        options[key] = value
     next_pumps_envelope = PumpsTableEnvelope(
         field_defs=pumps_payload.field_defs,
         rows=pumps_payload.pumps,
@@ -232,6 +248,7 @@ def pumps_response(
             PUMP_DEVICE_TYPE_OPTION_KEY: body.single_select_options[PUMP_DEVICE_TYPE_OPTION_KEY],
             PUMP_INSIDE_OUTSIDE_OPTION_KEY: body.single_select_options[PUMP_INSIDE_OUTSIDE_OPTION_KEY],
             PUMP_STATUS_OPTION_KEY: body.single_select_options[PUMP_STATUS_OPTION_KEY],
+            **custom_option_lists_for_table(body, _PUMPS_TABLE_PATH),
         },
         rows_computed=rows_computed,
         inverse_links=inverse_view.inverse_links,

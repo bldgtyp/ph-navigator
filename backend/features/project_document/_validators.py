@@ -9,7 +9,7 @@ imported from outside ``project_document/``.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
 from features.project_document.custom_fields import (
@@ -211,10 +211,29 @@ def index_table_field_defs(
     return by_key
 
 
+def field_option_list_key(
+    *,
+    table_path: tuple[str, ...],
+    built_in_option_keys: Mapping[str, str],
+    field_key: str,
+) -> str:
+    """Resolve the `single_select_options` key a field's option list lives under.
+
+    Built-in single-selects use the key their table registry declares
+    (`<table_label>.<field>`, or a shared key such as `heat_pumps.manufacturer`).
+    Every other field (custom `cf_*` fields, and built-ins converted to
+    single_select) uses `<table_path>.<field_key>`, the key the option writers
+    build with `options.option_list_key`. On nested tables the two namespaces
+    differ (`ventilators.status` vs `equipment.ervs.cf_*`).
+    """
+    return built_in_option_keys.get(field_key, f"{'.'.join(table_path)}.{field_key}")
+
+
 def validate_rows_custom_values(
     *,
-    table_label: str,
     row_label: str,
+    table_path: tuple[str, ...],
+    built_in_option_keys: Mapping[str, str],
     rows: list[tuple[str, dict[str, CustomValue]]],
     field_defs_by_key: dict[str, TableFieldDef],
     single_select_options: dict[str, list[SingleSelectOption]],
@@ -225,7 +244,12 @@ def validate_rows_custom_values(
     option_list_by_field_key: dict[str, list[SingleSelectOption]] = {}
     for field_key, field_def in field_defs_by_key.items():
         if field_def.field_type is CustomFieldType.single_select:
-            option_list_by_field_key[field_key] = single_select_options.get(f"{table_label}.{field_key}", [])
+            option_key = field_option_list_key(
+                table_path=table_path,
+                built_in_option_keys=built_in_option_keys,
+                field_key=field_key,
+            )
+            option_list_by_field_key[field_key] = single_select_options.get(option_key, [])
 
     for row_id, custom_values in rows:
         for field_key, value in custom_values.items():
@@ -357,7 +381,8 @@ def validate_rows_custom_links(
 
 def validate_default_option_ids(
     *,
-    table_label: str,
+    table_path: tuple[str, ...],
+    built_in_option_keys: Mapping[str, str],
     field_defs_by_key: dict[str, TableFieldDef],
     single_select_options: dict[str, list[SingleSelectOption]],
 ) -> None:
@@ -374,7 +399,11 @@ def validate_default_option_ids(
             )
         if not isinstance(default_raw, str):
             raise ValueError(f"default_option_id for {field_def.field_key!r} must be a string option id")
-        namespace_key = f"{table_label}.{field_def.field_key}"
+        namespace_key = field_option_list_key(
+            table_path=table_path,
+            built_in_option_keys=built_in_option_keys,
+            field_key=field_def.field_key,
+        )
         default_option_ids = {option.id for option in single_select_options.get(namespace_key, [])}
         if default_raw not in default_option_ids:
             raise ValueError(
@@ -418,6 +447,7 @@ def validate_generic_table(
     table_label: str,
     row_label: str,
     table_path: tuple[str, ...],
+    built_in_option_keys: Mapping[str, str],
     field_defs: list[TableFieldDef],
     rows: Sequence[RowWithIdentity],
     single_select_options: dict[str, list[SingleSelectOption]],
@@ -448,8 +478,9 @@ def validate_generic_table(
         field_defs_by_key=field_defs_by_key,
     )
     validate_rows_custom_values(
-        table_label=table_label,
         row_label=row_label,
+        table_path=table_path,
+        built_in_option_keys=built_in_option_keys,
         rows=[(row.id, row.custom_values) for row in rows],
         field_defs_by_key=field_defs_by_key,
         single_select_options=single_select_options,
@@ -469,7 +500,8 @@ def validate_generic_table(
     )
     if validate_defaults:
         validate_default_option_ids(
-            table_label=table_label,
+            table_path=table_path,
+            built_in_option_keys=built_in_option_keys,
             field_defs_by_key=field_defs_by_key,
             single_select_options=single_select_options,
         )
