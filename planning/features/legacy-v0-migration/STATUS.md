@@ -71,13 +71,16 @@ first load stopped partway; its partial project was hard-deleted on Ed's
 approval and the project reloaded. Transform and loader fixes found on the
 way are on the migration branch (`380a8bc8`, `34104515`, `091e210f`,
 `4a3fb72a`, `25e4923c`). From Wave B the loader saves its own PASS loads
-(`--save`, authorized by Ed 2026-12-10; phase-05 §5). **Wave B 3 of 4 (2026-12-10):** John approved his token. 2324, 2535 and
+(`--save`, authorized by Ed 2026-12-10; phase-05 §5). **Wave B complete (2026-12-10):** John approved his token. 2324, 2535 and
 2310 loaded, verified and saved by the loader (`--save`, first production
 use; saved versions re-diffed clean; owner John; Ed imported 2310's 11 Kawneer
 catalog rows). 2213 loaded with a clean diff but its old HBJSON (schema
 1.53.1) fails extraction: honeybee-ph reads `divisions` strictly on no-mass
-and vegetation materials (PH-Tools/honeybee_ph#153). Its draft stays unsaved
-until that fix is released, bumped and deployed, then `--resume --save`. The project-create
+and vegetation materials (PH-Tools/honeybee_ph#153). Fixed upstream (honeybee-ph
+1.33.79), bumped in #137 and deployed; a failed extraction never retried, so
+#138 (retry when the parser versions change) was merged and deployed
+(`b49c38c8`). The model then extracted, and `--resume --save` passed and saved
+2213 (0 unexpected diffs). The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.
