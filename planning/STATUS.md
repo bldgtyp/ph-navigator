@@ -13,6 +13,7 @@ GitHub issue (`bldgtyp/ph-navigator`).
 | Item | Kind | State | Issue | Pointer |
 | --- | --- | --- | --- | --- |
 | Window Thermal Comfort Check | Feature | **Scoped** — PRD drafted 2026-08-18, no code; blocked on the per-type vs per-instance design question | [#72](https://github.com/bldgtyp/ph-navigator/issues/72) | [`features/window-thermal-comfort-check/`](features/window-thermal-comfort-check/STATUS.md) |
+| Legacy V0 Migration and Retirement | Feature | **In progress** — Phases 1–3 done (tools on main and deployed; transform and loader on the feature branch); Phase 4 pilot accepted in production 2026-12-09; Phase 5: pre-load work merged (#133–#135), Waves A (9 projects) and B (4 projects) loaded and saved 2026-12-10; Wave C (8 projects) saved 2026-12-10, 2601 excluded (dead project); Wave D (3 projects already in production) done 2026-12-10; Wave E (2211, the last project) saved 2026-12-10, so every project is migrated or not migrating; Phase 5 closeout next | [#128](https://github.com/bldgtyp/ph-navigator/issues/128) | [`features/legacy-v0-migration/`](features/legacy-v0-migration/STATUS.md) |
 | Apertures Catalog-Drift UX Parity | Refactor | **Scoped** — deferred, not started | [#74](https://github.com/bldgtyp/ph-navigator/issues/74) | [`refactor/aperture-catalog-drift-ux-parity/`](refactor/aperture-catalog-drift-ux-parity/STATUS.md) |
 
 ## Deferred — v1.1 candidates ([milestone v1.1](https://github.com/bldgtyp/ph-navigator/milestone/1))
