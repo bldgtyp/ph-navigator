@@ -21,6 +21,7 @@ from pydantic import TypeAdapter
 from features.envelope.commands.registry import apply_command
 from features.envelope.models import EnvelopeCommand
 from features.project_document.document import ProjectMaterial
+from features.project_document.envelope_models import APERTURE_DEFAULT_FRAME_ID, APERTURE_DEFAULT_GLAZING_ID
 from features.project_document.templates import empty_project_document
 from features.projects.models import CreateProjectRequest
 from scripts import v0_load
@@ -476,12 +477,18 @@ class FakeServer:
         if c["kind"] == "createApertureType":
             t["apertures"].append({"id": "apt_tmp", "name": c["proposed_name"], "elements": [{"id": "aptel_tmp"}]})
             self._picked(
-                "project_frames", "pfrm", {"name": "Default", "catalog_origin": _origin("recDefaultF", "frame_types")}
+                "project_frames",
+                "pfrm",
+                {"name": "PHN-Default-Frame", "catalog_origin": _origin(APERTURE_DEFAULT_FRAME_ID, "frame_types")},
             )
             self._picked(
                 "project_glazings",
                 "pglz",
-                {"name": "Default", "catalog_origin": _origin("recDefaultG", "glazing_types")},
+                {
+                    "name": "PHN-Default-Glass",
+                    "u_value_w_m2k": 1.0,
+                    "catalog_origin": _origin(APERTURE_DEFAULT_GLAZING_ID, "glazing_types"),
+                },
             )
         elif c["kind"] == "pickFrame":
             self._picked("project_frames", "pfrm", c["frame"])
@@ -567,6 +574,21 @@ def test_full_load_round_trips_with_only_the_pick_stamps_different(bundle_dir: P
         "recGlzBundle": "recGlzTarget",
     }
     assert set(maps["assets"]) == set(FILES)
+
+
+def test_a_built_in_default_glazing_verifies_in_the_order_the_server_keeps(bundle_dir: Path, tmp_path: Path) -> None:
+    doc_path = bundle_dir / "document.json"
+    doc = json.loads(doc_path.read_text())
+    default = {"id": "pglz_sym_g0", "name": "PHN-Default-Glass", "u_value_w_m2k": 1.0, **_evidence()}
+    default["catalog_origin"] = _origin(APERTURE_DEFAULT_GLAZING_ID, "glazing_types")
+    doc["tables"]["project_glazings"].append(default)  # after the bundle's own glazing
+    _write(doc_path, doc)
+    server = FakeServer()
+    server.catalog["glazings"].append({"id": APERTURE_DEFAULT_GLAZING_ID, "name": "PHN-Default-Glass"})
+    result = _run(server, bundle_dir, tmp_path)
+    diff = json.loads((tmp_path / "out" / "load_diff.json").read_text())
+    assert result.passed, diff["unexpected"]  # the pick reuses the temporary type's row, which comes first
+    assert [g["name"] for g in server.body["tables"]["project_glazings"]] == ["PHN-Default-Glass", "Maker | Glass"]
 
 
 def test_call_sequence_follows_the_spec_order(bundle_dir: Path, tmp_path: Path) -> None:

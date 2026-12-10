@@ -18,6 +18,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from features.project_document.envelope_models import APERTURE_DEFAULT_FRAME_ID, APERTURE_DEFAULT_GLAZING_ID
 from features.project_document.options import option_list_key
 from features.project_document.tables.registry import get_table_contract, iter_table_contracts
 from scripts._v0_transform_targets import TARGET_BY_PATH, TARGET_TABLES, TargetTable
@@ -308,6 +309,16 @@ def expected_document(bundle: Bundle, maps: IdMaps, bt_number: str) -> dict[str,
     """The bundle document as the target should hold it after a faithful load."""
     doc = remap(copy.deepcopy(bundle.document), maps)
     doc["project"]["bt_number"] = bt_number
+    tables = doc["tables"]
+    for table, default_id in (
+        ("project_frames", APERTURE_DEFAULT_FRAME_ID),
+        ("project_glazings", APERTURE_DEFAULT_GLAZING_ID),
+    ):
+        # The loader's temporary window type seeds the built-in default rows before any pick, and a
+        # pick of the default reuses that row, so the server keeps it first.
+        tables[table].sort(
+            key=lambda row, d=default_id: (row.get("catalog_origin") or {}).get("catalog_record_id") != d
+        )
     return doc
 
 
