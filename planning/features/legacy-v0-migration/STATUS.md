@@ -62,8 +62,8 @@ The loader follow-ups below are fixed and merged into the migration branch
 §3 work merged 2026-12-09: the tool fixes and standing answers (#133,
 `07ec62e5`) and the Airtable window builder (#135, `e40e1e0b`) into the
 migration branch; the equipment single-select fix (#134, `acbb9261`) into
-`main`, **not yet deployed**. Next: deploy #134 to production (on Ed's
-request), then Wave A. The project-create
+`main`, deployed to production 2026-12-09 (`acbb9261`, API and web
+confirmed). Next: Wave A. The project-create
 token stays on the workstation for the Phase 5 loads and is revoked when
 they finish of #129 (Ed requests it separately), the gate
 into Phase 4.
