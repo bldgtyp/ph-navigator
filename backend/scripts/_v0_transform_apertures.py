@@ -11,6 +11,7 @@ every such miss is a loading blocker reported as a decision.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 from typing import Any
 
 from features.project_document.document import (
@@ -196,6 +197,14 @@ def build_apertures(snap: Snapshot, resolver: CatalogResolver, result: EnvelopeR
     _build_filters(snap, resolver, result, report)
 
 
+def _server_order(names: Iterable[str]) -> list[str]:
+    """One name per spelling ignoring case, sorted by casefold: the order the server stores."""
+    seen: dict[str, str] = {}
+    for name in sorted(names):
+        seen.setdefault(name.casefold(), name)
+    return sorted(seen.values(), key=str.casefold)
+
+
 def _build_filters(snap: Snapshot, resolver: CatalogResolver, result: EnvelopeResult, report: Report) -> None:
     """V0 stores one enabled/disabled row per manufacturer; the target stores allow-lists.
 
@@ -221,7 +230,7 @@ def _build_filters(snap: Snapshot, resolver: CatalogResolver, result: EnvelopeRe
         return name
 
     by_type: dict[str, list[str]] = {
-        kind: sorted({spelling(kind, r.manufacturer) for r in rows if r.filter_type == kind and r.is_enabled})
+        kind: _server_order(spelling(kind, r.manufacturer) for r in rows if r.filter_type == kind and r.is_enabled)
         for kind in ("frame", "glazing")
     }
     if respelled:

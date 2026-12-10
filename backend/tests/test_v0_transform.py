@@ -653,6 +653,16 @@ def test_an_empty_v0_phius_number_is_emitted_as_null(config: TransformConfig) ->
     assert project["phius_number"] is None  # the server stores an empty number as null
 
 
+def test_filter_names_are_ordered_as_the_server_stores_them(config: TransformConfig) -> None:
+    rows = [
+        {"id": n, "manufacturer": name, "filter_type": "glazing", "is_enabled": True}
+        for n, name in enumerate(["smartwin", "Zola", "Viking", "ZOLA"], start=1)
+    ]
+    _write(config.snapshot_root / BT / "v0" / "project_manufacturer_filters.json", rows)
+    filters = _doc(build_bundle(config, BT))["tables"]["manufacturer_filters"]
+    assert filters["glazing_manufacturers_enabled"] == ["smartwin", "Viking", "ZOLA"]  # casefold order, one per name
+
+
 def test_standing_answers_in_the_default_map_apply_unless_the_override_answers(config: TransformConfig) -> None:
     standing = {"Evidence status": "standing: as listed", "project:client": "standing: left empty"}
     _edit_json(config.maps_dir / "default-map.json", confirmed=standing)
