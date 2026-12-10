@@ -214,11 +214,17 @@ def _products(
     resolver: CatalogResolver,
     env: EnvelopeResult,
     report: Report,
-) -> set[str]:
-    """Project frames or glazings for the records the units use; returns the symbolic ids built."""
+) -> dict[str, str]:
+    """Project frames or glazings for the records the units use.
+
+    Returns each built symbolic id → the row the units point at. Records that resolve to one
+    catalog row become one project row (the server would merge their picks), so later ones
+    point at the first.
+    """
     frames = family == "frame_types"
     records = {r.id: r for r in snap.records(table.id) or []}
-    built: set[str] = set()
+    built: dict[str, str] = {}
+    by_catalog: dict[str, str] = {}
     for record_id in sorted(used):
         record = records.get(record_id)
         if record is None:
@@ -231,6 +237,9 @@ def _products(
         entry.used_by = used[record_id]
         sym = symbolic_frame_id(record_id) if frames else symbolic_glazing_id(record_id)
         keys = _FRAME_KEYS if frames else _GLAZING_KEYS
+        if target is not None and (first := by_catalog.get(target["id"])) is not None:
+            built[sym] = first
+            continue
         if target is not None:
             row: dict[str, Any] = {key: target.get(key) for key in keys}
             row["catalog_origin"] = resolver.origin(family, target)
@@ -256,7 +265,9 @@ def _products(
                 else "BLOCKED: no catalog row",
             }
         )
-        built.add(sym)
+        built[sym] = sym
+        if target is not None:
+            by_catalog[target["id"]] = sym
     return built
 
 
@@ -282,14 +293,14 @@ def _element(unit: _Unit, span: Any, wmap: WindowUnitsMap, refs: _Refs | None) -
         for side in SIDES:
             links = _link(fields, wmap.sides.get(side, []))
             sym = symbolic_frame_id(links[0]) if links else None
-            sides[side] = sym if sym in refs.frames else None
+            sides[side] = refs.frames.get(sym) if sym else None
             if len(links) > 1:
                 refs.several_links.append(f"«{unit.name}» {side}")
         links = _link(fields, wmap.glazing)
         glazing = symbolic_glazing_id(links[0]) if links else None
         if len(links) > 1:
             refs.several_links.append(f"«{unit.name}» glazing")
-        glazing = glazing if glazing in refs.glazings else None
+        glazing = refs.glazings.get(glazing) if glazing else None
         operation = _operation(fields, wmap, refs.unknown_ops)
     row_span, column_span = span
     return ApertureElement(
@@ -305,8 +316,8 @@ def _element(unit: _Unit, span: Any, wmap: WindowUnitsMap, refs: _Refs | None) -
 
 @dataclass
 class _Refs:
-    frames: set[str]
-    glazings: set[str]
+    frames: dict[str, str]
+    glazings: dict[str, str]
     unknown_ops: set[str]
     several_links: list[str]
 
@@ -408,10 +419,10 @@ def build_airtable_windows(
     refs = _Refs(
         frames=_products(snap, frame_table, used_frames, "frame_types", wmap, resolver, env, report)
         if frame_table
-        else set(),
+        else {},
         glazings=_products(snap, glazing_table, used_glazings, "glazing_types", wmap, resolver, env, report)
         if glazing_table
-        else set(),
+        else {},
         unknown_ops=set(),
         several_links=[],
     )

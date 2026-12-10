@@ -903,6 +903,16 @@ def test_airtable_frames_and_glazings_resolve_by_catalog_name_and_misses_are_ask
     assert any("«Odd Frame»" in item for item in misses.items)
 
 
+def test_airtable_frames_aliased_to_one_catalog_row_become_one_project_frame(config: TransformConfig) -> None:
+    units = [_unit("a", "A", 40, 30, rec("f"), None), _unit("b", "B", 40, 30, rec("o"), None)]
+    bundle = _windows(config, units, catalog_aliases={"frame_types": {"Odd Frame": "Frame One"}})
+    doc = _doc(bundle)
+    frames = doc["tables"]["project_frames"]
+    assert [f["name"] for f in frames] == ["Frame One"]
+    sides = {s for a in doc["tables"]["apertures"] for e in a["elements"] for s in e["frames"].values()}
+    assert sides == {frames[0]["id"]}  # both units point at the one row the server will pick
+
+
 def test_the_window_tables_are_disposed_as_consumed_and_keep_their_files(config: TransformConfig) -> None:
     bundle = _windows(config, [_unit("a", "A", 40, 30, rec("o"), None)])
     reasons = {n.source: n.reason for n in bundle.report.not_migrated}
