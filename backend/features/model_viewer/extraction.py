@@ -68,6 +68,13 @@ _APERTURE_PH_PARSE_DEFAULTS: dict[str, Any] = {
 }
 _MISSING = object()
 
+# The libraries that decide whether an HBJSON parses. A parse failure is
+# permanent only under the parser that produced it (D-16): when any of these
+# versions change, a stored failure is retried (model_data.is_current_failure).
+PARSER_VERSION = " ".join(
+    f"{name}=={metadata.version(name)}" for name in ("honeybee-core", "honeybee-energy", "honeybee-ph")
+)
+
 
 class ModelParseError(Exception):
     """HBJSON could not be parsed into a honeybee Model — permanent (D-16).

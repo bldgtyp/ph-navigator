@@ -14,7 +14,7 @@ from psycopg import Connection
 _FILE_SELECT = """
 SELECT h.id, h.project_id, h.asset_id, h.display_name, h.notes,
        h.uploaded_by, h.uploaded_at,
-       h.extraction_status, h.extraction_error,
+       h.extraction_status, h.extraction_error, h.extraction_parser_version,
        a.size_bytes, a.original_filename,
        u.display_name AS uploaded_by_display_name
 FROM project_hbjson_files h
@@ -204,7 +204,7 @@ def get_extraction_target(conn: Connection[Any], project_id: UUID, file_id: UUID
     return conn.execute(
         """
         SELECT h.id, h.asset_id, h.extraction_status, h.extraction_error,
-               a.object_key
+               h.extraction_parser_version, a.object_key
         FROM project_hbjson_files h
         JOIN project_assets a ON a.id = h.asset_id
         WHERE h.project_id = %(project_id)s
@@ -229,6 +229,7 @@ def set_extraction_success(
         UPDATE project_hbjson_files
         SET extraction_status = 'success',
             extraction_error = NULL,
+            extraction_parser_version = NULL,
             extracted_volume_m3 = %(volume_m3)s,
             extracted_envelope_area_m2 = %(envelope_area_m2)s,
             extracted_floor_area_m2 = %(floor_area_m2)s,
@@ -246,14 +247,17 @@ def set_extraction_success(
     )
 
 
-def set_extraction_failed(conn: Connection[Any], project_id: UUID, file_id: UUID, *, error: str) -> None:
-    """Permanent parse failure (D-16). The file stays listable/renamable/
-    deletable — only rendering is off the table."""
+def set_extraction_failed(
+    conn: Connection[Any], project_id: UUID, file_id: UUID, *, error: str, parser_version: str
+) -> None:
+    """Permanent parse failure (D-16) under `parser_version`. The file stays
+    listable/renamable/deletable — only rendering is off the table."""
     conn.execute(
         """
         UPDATE project_hbjson_files
         SET extraction_status = 'failed',
             extraction_error = %(error)s,
+            extraction_parser_version = %(parser_version)s,
             extracted_volume_m3 = NULL,
             extracted_envelope_area_m2 = NULL,
             extracted_floor_area_m2 = NULL,
@@ -261,7 +265,7 @@ def set_extraction_failed(conn: Connection[Any], project_id: UUID, file_id: UUID
         WHERE project_id = %(project_id)s
           AND id = %(file_id)s
         """,
-        {"project_id": project_id, "file_id": file_id, "error": error},
+        {"project_id": project_id, "file_id": file_id, "error": error, "parser_version": parser_version},
     )
 
 

@@ -7,10 +7,12 @@ streams that artifact with immutable cache headers — there is no
 per-request parse and no in-process model cache (US-VIEW-7 crit. 9 as
 amended by D-15).
 
-Error taxonomy (D-16): `ModelParseError` is permanent (the bytes can
-never parse; `extraction_status` flips to 'failed' and Retry is hidden);
-storage/network failures are transient (status stays 'pending' so the
-self-healing read path retries later).
+Error taxonomy (D-16): `ModelParseError` is permanent for the parser that
+raised it (`extraction_status` flips to 'failed', Retry is hidden, and the
+parser versions are recorded); storage/network failures are transient
+(status stays 'pending' so the self-healing read path retries later). A
+failure recorded under other parser versions is stale: it reads as
+'pending' and the next `/model_data` read parses the file again.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+from collections.abc import Mapping
 from typing import Any
 from uuid import UUID
 
@@ -29,6 +32,7 @@ from database import connection, transaction
 from features.assets.service import AssetStorage
 from features.model_viewer import repository
 from features.model_viewer.extraction import (
+    PARSER_VERSION,
     ModelParseError,
     extract_geometry_summary,
     extract_model_data,
@@ -45,6 +49,11 @@ _CACHE_CONTROL = "private, max-age=31536000, immutable"
 def model_data_object_key(asset_id: str) -> str:
     """Derived-artifact key convention (D-15) — NOT a `project_assets` row."""
     return f"derived/{asset_id}/model_data.json.gz"
+
+
+def is_current_failure(row: Mapping[str, Any]) -> bool:
+    """A 'failed' row whose failure this backend's parser produced. Older failures get retried."""
+    return row["extraction_status"] == "failed" and row.get("extraction_parser_version") == PARSER_VERSION
 
 
 def run_extraction_job(storage: AssetStorage, project_id: UUID, file_id: UUID) -> None:
@@ -107,7 +116,7 @@ def _load_artifact(file_id: UUID, access: ProjectAccess, storage: AssetStorage) 
         target = repository.get_extraction_target(conn, access.project_id, file_id)
     if target is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "hbjson_file_not_found", "HBJSON file not found.")
-    if target["extraction_status"] == "failed":
+    if is_current_failure(target):
         raise _permanent_error(target["extraction_error"])
 
     if target["extraction_status"] == "success":
@@ -153,7 +162,7 @@ def _extract_and_persist(
         model = parse_hb_model(hbjson)
     except ModelParseError as exc:
         with transaction() as conn:
-            repository.set_extraction_failed(conn, project_id, file_id, error=str(exc))
+            repository.set_extraction_failed(conn, project_id, file_id, error=str(exc), parser_version=PARSER_VERSION)
         log.warning("model_viewer.extraction.parse_failed", file_id=str(file_id), error=str(exc))
         raise
 

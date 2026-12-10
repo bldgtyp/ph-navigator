@@ -223,6 +223,34 @@ def test_unparseable_file_yields_permanent_error(clean_document_tables: None, fa
     assert renamed.status_code == 200
 
 
+@pytest.mark.parametrize("parser_version", [None, "honeybee-ph==1.33.19"])
+def test_failure_under_another_parser_is_retried(
+    clean_document_tables: None, fake_r2: FakeR2Client, parser_version: str | None
+) -> None:
+    """A failure is permanent only for the parser that recorded it: after a
+    library upgrade (or from before versions were recorded) it reads as
+    'pending' and the next model-data read parses the file again."""
+    client = signed_in_client()
+    project = create_project(client)
+    file_row = _linked_file(client, fake_r2, project["id"], PRIMARY_BYTES)
+    with transaction() as conn:
+        conn.execute(
+            """
+            UPDATE project_hbjson_files
+            SET extraction_status = 'failed', extraction_error = 'KeyError: divisions',
+                extraction_parser_version = %(version)s
+            WHERE id = %(id)s
+            """,
+            {"id": file_row["id"], "version": parser_version},
+        )
+
+    listed = client.get(_files_url(project["id"])).json()["items"][0]
+    assert (listed["extraction_status"], listed["extraction_error"]) == ("pending", None)
+
+    assert client.get(_model_data_url(project["id"], file_row["id"])).status_code == 200
+    assert client.get(_files_url(project["id"])).json()["items"][0]["extraction_status"] == "success"
+
+
 def test_storage_outage_is_transient_then_self_heals(
     clean_document_tables: None, fake_r2: FakeR2Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
