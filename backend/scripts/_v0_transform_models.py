@@ -232,6 +232,7 @@ class CatalogAliases(_Strict):
 class ProjectOverride(_Strict):
     name: str | None = None
     client: str | None = None
+    phius_number: str | None = None
     phius_dropbox_url: str | None = None
 
 
