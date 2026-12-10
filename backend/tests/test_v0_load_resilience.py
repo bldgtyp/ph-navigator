@@ -376,3 +376,63 @@ def test_minted_ids_never_match_a_row_without_a_catalog_origin() -> None:
     rows = [{"id": "pfrm_sym_f1", "name": "F", "catalog_origin": {"catalog_record_id": "recUnmapped"}}]
     with pytest.raises(LoadError, match="left no project row"):
         minted_ids(rows, [{"id": "pfrm_local", "catalog_origin": None}], IdMaps())
+
+
+# (e) #132 review follow-ups
+
+
+def test_resume_rebuilds_every_map_from_a_maps_file_written_before_steps(bundle_dir: Path, tmp_path: Path) -> None:
+    server = _loaded_without_status(bundle_dir, tmp_path)
+    maps_file = tmp_path / "out" / "load_id_maps.json"
+    legacy = {k: v for k, v in _maps(tmp_path).items() if k != "steps"}
+    maps_file.write_text(json.dumps({**legacy, "assets": {}, "frames": {}, "glazings": {}}))  # never trusted
+    result = _resume(server, bundle_dir, tmp_path)
+    assert result.passed, json.loads((tmp_path / "out" / "load_diff.json").read_text())["unexpected"]
+    assert "list_assets" in server.tools()
+    rebuilt = _maps(tmp_path)
+    assert rebuilt["steps"] == ["catalog", "assets", "picks"]
+    assert {k: rebuilt[k] for k in ("assets", "frames", "glazings")} == {
+        k: legacy[k] for k in ("assets", "frames", "glazings")
+    }
+
+
+def _sixty_status_items(bundle_dir: Path) -> None:
+    items = [
+        {"title": f"S{i}", "state": "todo", "completion_date": None, "description": None, "order_index": i}
+        for i in range(60)
+    ]
+    (bundle_dir / "status_items.json").write_text(json.dumps(items))
+
+
+@pytest.mark.parametrize("mode", ["lost", "landed"])
+def test_a_break_in_the_second_status_batch_creates_each_item_once(bundle_dir: Path, tmp_path: Path, mode: str) -> None:
+    _sixty_status_items(bundle_dir)
+    server = FakeServer()
+    opener = FlakyOpener(server, {("create_status_items", 2): mode})
+    result, _ = _flaky_load(opener, bundle_dir, tmp_path)
+    assert result.passed and result.status_mismatches == 0
+    assert [s["title"] for s in server.status] == [f"S{i}" for i in range(60)]
+    assert [len(a["items"]) for n, a in server.calls if n == "create_status_items"] == [50, 10]
+    assert opener.seen["create_status_items"] == (3 if mode == "lost" else 2)
+
+
+def test_a_partly_landed_second_batch_stops_and_resume_never_adds_to_it(bundle_dir: Path, tmp_path: Path) -> None:
+    """Known limit: resume creates status items only into an empty list, so this case needs a hand fix."""
+    _sixty_status_items(bundle_dir)
+    server = ResumeServer()
+    original = server.t_create_status_items
+    calls = {"n": 0}
+
+    def partial(args: dict[str, Any]) -> Any:
+        calls["n"] += 1
+        return original({**args, "items": args["items"][:3]} if calls["n"] == 2 else args)
+
+    server.t_create_status_items = partial  # ty: ignore[invalid-assignment]
+    opener = FlakyOpener(server, {("create_status_items", 2): "landed"})
+    with pytest.raises(ExceptionGroup) as caught:
+        _flaky_load(opener, bundle_dir, tmp_path)
+    assert "3 status item(s) of a batch of 10 landed" in str(caught.value.exceptions[0])
+    server.calls.clear()
+    result = _resume(server, bundle_dir, tmp_path)
+    assert not result.passed and result.status_mismatches == 1
+    assert "create_status_items" not in server.tools() and len(server.status) == 53

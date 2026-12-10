@@ -87,8 +87,14 @@ def merged_table_maps(mapfile: MapFile, override: MapOverride) -> list[TableMap]
                 update = patch.model_dump(exclude_unset=True)
                 tmap.columns[name] = base.model_copy(update=update) if base is not None else patch
             if (options := override.table_options.get(selector)) is not None:
-                tmap.options.derive_links.extend(options.derive_links)
-                tmap.options.set_fields.extend(options.set_fields)
+                # Rules fill empty fields only, so the first rule wins: the project's go first. An
+                # override may repeat a default rule (the pilot's predate the defaults): run each once.
+                mine = tmap.options
+                mine.derive_links = [
+                    *options.derive_links,
+                    *(d for d in mine.derive_links if d not in options.derive_links),
+                ]
+                mine.set_fields = [*options.set_fields, *(f for f in mine.set_fields if f not in options.set_fields)]
     return maps
 
 
@@ -478,11 +484,13 @@ def _links(
         else:
             resolved.append(target)
     if slot.max_links == 1 and len(resolved) > 1:
+        listed = {u.linked_id for u in lr.unresolved if u.record_id == record.id}
         lr.unresolved.extend(
             UnresolvedLink(
                 record_id=record.id, linked_id=lid, reason="several links into a single-link field; none kept"
             )
             for lid in linked_ids
+            if lid not in listed
         )
         return
     if not resolved:

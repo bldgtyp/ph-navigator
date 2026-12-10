@@ -7,7 +7,8 @@ files rather than document content.
 
 from __future__ import annotations
 
-from datetime import datetime
+import math
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -75,6 +76,33 @@ def _parse_date(text: str) -> str | None:
     return None
 
 
+def _step_number(value: object) -> float | None:
+    """The current step as a finite number, whether the cell holds text (``"4"``) or a number (``4``, ``4.0``)."""
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = float(value) if isinstance(value, int | float) else float(str(value).strip())
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _moment(text: str) -> datetime | None:
+    """A model file's date as a naive UTC datetime: ISO dates and datetimes first, then the other formats."""
+    try:
+        moment = datetime.fromisoformat(text.strip())
+    except ValueError:
+        parsed = _parse_date(text)
+        return datetime.fromisoformat(parsed) if parsed else None
+    return moment.astimezone(UTC).replace(tzinfo=None) if moment.tzinfo else moment
+
+
+def _date_key(text: object) -> tuple[bool, str]:
+    """Sort key for a model file's date: parsed dates in calendar order, after any it cannot parse."""
+    moment = _moment(str(text)) if text else None
+    return (moment is not None, moment.isoformat() if moment else str(text or ""))
+
+
 def _config_rows(snap: Snapshot, cmap: ConfigTableMap) -> tuple[str, str, list[AirtableRecord]] | None:
     keys = snap.table_key_by_id
     for table in snap.schema:
@@ -104,7 +132,9 @@ def build_status_and_project(
             section = str(record.fields.get(cmap.section_column, "")).strip()
             value = record.fields.get(cmap.value_column)
             if section == cmap.status_section and key == cmap.current_step_key:
-                current = float(value) if isinstance(value, str) and value.strip().isdigit() else None
+                current = _step_number(value)
+                if current is None and value not in (None, ""):
+                    report.warn(f"«{name}» {key} holds «{value}», not a step number: every step is left todo.")
             elif (
                 section == cmap.status_section
                 and key.startswith(cmap.step_prefix)
@@ -157,7 +187,7 @@ def build_status_and_project(
             report.not_migrated.append(
                 NotMigrated(source=f"«{name}» rows {', '.join(unused)}", records=len(unused), reason="no target field")
             )
-    return items, _project_meta(snap, cmap, config_values, override, report)
+    return items, _project_meta(snap, cmap, found[1] if found else "", config_values, override, report)
 
 
 def _flag_inherited_config(
@@ -194,7 +224,12 @@ def _flag_inherited_config(
 
 
 def _project_meta(
-    snap: Snapshot, cmap: ConfigTableMap | None, config: dict[str, str], override: MapOverride, report: Report
+    snap: Snapshot,
+    cmap: ConfigTableMap | None,
+    table_name: str,
+    config: dict[str, str],
+    override: MapOverride,
+    report: Report,
 ) -> ProjectMeta:
     v0 = snap.project
     owner = next((u.username for u in snap.users if u.id == v0.owner_id), None)
@@ -207,6 +242,7 @@ def _project_meta(
         "phius_dropbox_url": v0.phius_dropbox_url,
     }
     picked: dict[str, str | None] = dict(v0_values)
+    where = f"Airtable «{table_name}»" if table_name else "Airtable (no configuration table)"
     sources: dict[str, dict[str, str | None]] = {}
     for key, v0_value in v0_values.items():
         other = from_config.get(key)
@@ -216,13 +252,13 @@ def _project_meta(
             picked[key] = chosen
             report.apply(
                 "Project metadata",
-                f"Project {key}: V0 has «{v0_value}», Airtable CONFIG has «{other}». Which one?",
+                f"Project {key}: V0 has «{v0_value}», {where} has «{other}». Which one?",
                 f"«{chosen}» (map-override.json: project.{key})",
             )
         elif other is not None and other != v0_value:
             report.decide(
                 "Project metadata",
-                f"Project {key}: V0 has «{v0_value}», Airtable CONFIG has «{other}». Which one? (V0 used for now)",
+                f"Project {key}: V0 has «{v0_value}», {where} has «{other}». Which one? (V0 used for now)",
                 key=f"project:{key}",
             )
     if override.project.client is None:
@@ -256,7 +292,7 @@ def build_model_files(
     if table is None:
         return []
     records = snap.records(table.id) or []
-    dated = sorted(records, key=lambda r: (str(r.fields.get(hmap.date_column or "", "") or ""), r.id))
+    dated = sorted(records, key=lambda r: (*_date_key(r.fields.get(hmap.date_column or "")), r.id))
     latest = dated[-1].id if dated else None
     out: list[ModelFile] = []
     for record in dated:

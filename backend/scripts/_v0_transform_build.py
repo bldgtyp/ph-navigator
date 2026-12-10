@@ -213,7 +213,7 @@ def _apply_table_options(plans: list[TablePlan], report: Report) -> None:
                 "Table fit",
                 f"{plan.label}: derive {derive.field} through {' → '.join(t for t, _ in derive.hops)}?",
                 f"set on {len(done)} rows where exactly one {derive.take} is reached; {len(empty)} left empty "
-                "(map-override.json: table_options.derive_links)",
+                "(map: table_options.derive_links)",
                 items=empty,
             )
         for rule in plan.tmap.options.set_fields:
@@ -226,7 +226,7 @@ def _apply_table_options(plans: list[TablePlan], report: Report) -> None:
                 "Table fit",
                 f"{plan.label}: set {rule.field}?",
                 f"«{rule.value}» on {hits} of {len(plan.rows)} rows that have any of {', '.join(rule.if_any)} "
-                "(map-override.json: table_options.set_fields)",
+                "(map: table_options.set_fields)",
             )
 
 
@@ -369,7 +369,9 @@ def build_bundle(config: TransformConfig, bt_number: str) -> Bundle:
     override = _load_override(config.snapshot_root / bt_number / "map-override.json")
     stamp = str(snap.manifest["first_extracted_at"])
     created_at = datetime.fromisoformat(stamp)
-    report = Report(bt_number=bt_number, snapshot_extracted_at=stamp, confirmed=override.confirmed)
+    report = Report(
+        bt_number=bt_number, snapshot_extracted_at=stamp, confirmed=override.confirmed, standing=mapfile.confirmed
+    )
     assets = AssetCollector()
     inherited_doc = cast(dict[str, Any], json.loads(config.inherited_rows.read_text()))
 

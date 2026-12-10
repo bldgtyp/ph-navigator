@@ -18,11 +18,14 @@ from scripts._v0_transform_build import Bundle, build_bundle, write_bundle
 from scripts._v0_transform_document import validate_document
 from scripts._v0_transform_models import (
     ColumnSpec,
+    DeriveLink,
     MapFile,
     MapOverride,
     Report,
+    SetField,
     SourceMatch,
     TableMap,
+    TableOptions,
     TransformConfig,
 )
 from scripts._v0_transform_tables import merged_table_maps
@@ -527,3 +530,162 @@ def test_override_table_with_the_same_source_replaces_the_default_map() -> None:
     maps = merged_table_maps(mapfile, override)
     assert [m.target for m in maps] == ["hot_water_heaters"]
     assert maps[0].columns["MODEL"].field == "model"
+
+
+# Phase 5 follow-ups (STATUS "Known follow-ups in the tools") and standing answers
+
+
+def _add_table(config: TransformConfig, tid: str, name: str, fields: list[Any], records: list[Any]) -> None:
+    root = config.snapshot_root / BT
+    schema = json.loads((root / "airtable_direct" / "schema.json").read_text())
+    schema["tables"].append({"id": tid, "name": name, "fields": fields})
+    _write(root / "airtable_direct" / "schema.json", schema)
+    _write(root / "airtable_direct" / "tables" / f"{tid}.json", records)
+
+
+def _edit_json(path: Path, **changes: Any) -> None:
+    _write(path, json.loads(path.read_text()) | changes)
+
+
+CONFIG_MAP = {
+    "source": {"table_name": "CONFIG"},
+    "key_column": "FIELD_NAME",
+    "value_column": "VALUE",
+    "section_column": "SECTION",
+    "status_section": "CERT_STATUS",
+    "project_section": "PROJ_DATA",
+    "step_prefix": "STEP_",
+    "current_step_key": "CURRENT_STATUS",
+    "project_fields": {"PROJECT_NAME": "name"},
+}
+
+
+def _config_table(config: TransformConfig, current: object) -> None:
+    fields = [_field(f"fld{n}", n, "singleLineText") for n in ("FIELD_NAME", "VALUE", "SECTION")]
+    steps = [
+        {"id": rec(str(n)), "fields": {"FIELD_NAME": f"STEP_{n}", "VALUE": f"Step {n}", "SECTION": "CERT_STATUS"}}
+        for n in (1, 2, 3)
+    ]
+    now = {"FIELD_NAME": "CURRENT_STATUS", "VALUE": current, "SECTION": "CERT_STATUS"}
+    name = {"FIELD_NAME": "PROJECT_NAME", "VALUE": "Demo From Config", "SECTION": "PROJ_DATA"}
+    _add_table(
+        config,
+        "tblConfig0000001",
+        "CONFIG",
+        fields,
+        [*steps, {"id": rec("4"), "fields": now}, {"id": rec("5"), "fields": name}],
+    )
+    _edit_json(config.maps_dir / "default-map.json", config_table=CONFIG_MAP)
+
+
+@pytest.mark.parametrize("current", ["nan", float("inf"), True])
+def test_a_current_step_that_is_not_a_finite_number_marks_nothing_done(
+    config: TransformConfig, current: object
+) -> None:
+    _config_table(config, current)
+    items = cast(list[dict[str, Any]], build_bundle(config, BT).files["status_items.json"])
+    assert {i["state"] for i in items} == {"todo"}
+
+
+@pytest.mark.parametrize("current", [2, 2.0, "2"])
+def test_a_numeric_current_step_marks_the_steps_up_to_it_done(config: TransformConfig, current: object) -> None:
+    _config_table(config, current)
+    items = cast(list[dict[str, Any]], build_bundle(config, BT).files["status_items.json"])
+    assert [(i["source_key"], i["state"]) for i in items] == [
+        ("STEP_1", "done"),
+        ("STEP_2", "done"),
+        ("STEP_3", "todo"),
+    ]
+
+
+def test_the_latest_model_file_is_chosen_by_date_not_by_text(config: TransformConfig) -> None:
+    fields = [_field("fldDn", "DISPLAY_NAME", "singleLineText"), _field("fldDate", "DATE", "date")]
+    records = [
+        {"id": rec("s"), "fields": {"DISPLAY_NAME": "September", "DATE": "9/1/2025"}},
+        {"id": rec("o"), "fields": {"DISPLAY_NAME": "October", "DATE": "10/1/2025"}},
+        {"id": rec("a"), "fields": {"DISPLAY_NAME": "October 2", "DATE": "2025-10-02T10:00:00.000Z"}},
+        {"id": rec("u"), "fields": {"DISPLAY_NAME": "Late Sept", "DATE": "2025-09-30T12:00:00-04:00"}},
+    ]
+    _add_table(config, "tblHbjson0000001", "HBJSON", fields, records)
+    hbjson_map = {
+        "source": {"table_name": "HBJSON"},
+        "display_name_column": "DISPLAY_NAME",
+        "model_column": "HBJSON_FILE",
+        "date_column": "DATE",
+    }
+    _edit_json(config.maps_dir / "default-map.json", hbjson_table=hbjson_map)
+    files = cast(list[dict[str, Any]], build_bundle(config, BT).files["hbjson_files.json"])
+    assert [f["display_name"] for f in files if f["load"]] == ["October 2"]  # a datetime beats a plain date
+
+
+def test_an_unresolved_link_is_listed_once_when_a_single_link_field_has_several(config: TransformConfig) -> None:
+    path = config.snapshot_root / BT / "airtable" / "ROOMS_KEY.json"
+    rooms = json.loads(path.read_text())
+    rooms.append({"id": rec("F"), "fields": {"NAME": "Two vents", "ICFA": 1.0, "VENT": [rec("V"), rec("W"), rec("Z")]}})
+    _write(path, rooms)
+    link = next(lr for lr in build_bundle(config, BT).report.links if lr.column == "VENT")
+    listed = [u.linked_id for u in link.unresolved if u.record_id == rec("F")]
+    assert sorted(listed) == sorted([rec("V"), rec("W"), rec("Z")])
+
+
+def test_project_metadata_questions_name_the_config_table_from_the_map(config: TransformConfig) -> None:
+    _config_table(config, 1)
+    _edit_json(config.maps_dir / "default-map.json", config_table={**CONFIG_MAP, "source": {"table_name": "SETTINGS"}})
+    schema_path = config.snapshot_root / BT / "airtable_direct" / "schema.json"
+    schema = json.loads(schema_path.read_text())
+    schema["tables"][-1]["name"] = "SETTINGS"
+    _write(schema_path, schema)
+    decision = next(d for d in build_bundle(config, BT).report.decisions if d.key == "project:name")
+    assert "Airtable «SETTINGS» has «Demo From Config»" in decision.question
+    assert "CONFIG" not in decision.question
+
+
+def test_standing_answers_in_the_default_map_apply_unless_the_override_answers(config: TransformConfig) -> None:
+    standing = {"Evidence status": "standing: as listed", "project:client": "standing: left empty"}
+    _edit_json(config.maps_dir / "default-map.json", confirmed=standing)
+    report = build_bundle(config, BT).report
+    assert not {"Evidence status", "project:client"} & {d.key for d in report.decisions}
+    applied = {a.topic: a.applied for a in report.applied}
+    assert applied["Evidence status"].startswith("confirmed as listed (map-override.json")  # the override wins
+    assert applied["Project metadata"] == "standing: left empty (default-map.json: confirmed['project:client'])"
+    assert "Assemblies" in {d.key for d in report.decisions}  # not answered anywhere: still asked
+
+
+def test_a_promote_line_on_a_stored_column_is_not_reported_as_a_promotion(config: TransformConfig) -> None:
+    path = config.maps_dir / "default-map.json"
+    data = json.loads(path.read_text())
+    data["tables"][0]["columns"]["NAME"]["promote"] = True  # NAME is a stored text column
+    _write(path, data)
+    bundle = build_bundle(config, BT)
+    name = next(c for c in bundle.report.columns if c.column == "NAME")
+    assert name.disposition == "built-in"
+    promoted = next(a for a in bundle.report.applied if a.question.startswith("Promote Airtable computed"))
+    assert not any("«NAME»" in item for item in promoted.items)
+    kitchen = _rooms(bundle)[f"rm_{rec('A')}"]
+    assert kitchen.get("name", kitchen["custom_values"].get("name")) == "Kitchen"
+
+
+def test_table_options_repeated_by_the_override_run_once() -> None:
+    rule = SetField(field="model", value="STD", if_any=["airflow_rate_m3h"])
+    derive = DeriveLink(field="notes", hops=[("rooms", "ventilator_id")], take="name")
+    options = TableOptions(derive_links=[derive], set_fields=[rule])
+    source = SourceMatch(table_name="VENTS")
+    mapfile = MapFile(tables=[TableMap(source=source, target="ventilators", options=options)])
+    override = MapOverride(table_options={"VENTS": options.model_copy(deep=True)})
+    merged = merged_table_maps(mapfile, override)[0].options
+    assert (merged.derive_links, merged.set_fields) == ([derive], [rule])
+
+
+def test_an_override_rule_fills_a_field_before_a_conflicting_default_rule() -> None:
+    source = SourceMatch(table_name="VENTS")
+    default = TableOptions(set_fields=[SetField(field="model", value="DEFAULT", if_any=["airflow_rate_m3h"])])
+    mapfile = MapFile(tables=[TableMap(source=source, target="ventilators", options=default)])
+    mine = SetField(field="model", value="MINE", if_any=["airflow_rate_m3h"])
+    override = MapOverride(table_options={"VENTS": TableOptions(set_fields=[mine])})
+    assert [r.value for r in merged_table_maps(mapfile, override)[0].options.set_fields] == ["MINE", "DEFAULT"]
+
+
+def test_an_unreadable_current_step_is_warned_about(config: TransformConfig) -> None:
+    _config_table(config, "Step 4")
+    report = build_bundle(config, BT).report
+    assert any("holds «Step 4», not a step number" in w for w in report.warnings)

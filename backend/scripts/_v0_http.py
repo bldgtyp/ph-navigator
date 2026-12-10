@@ -219,7 +219,9 @@ def _error_text(status: int | None) -> str | None:
 
 # --------------------------------------------------------------------------- downloads
 
-DOWNLOAD_HOST_SUFFIXES: tuple[str, ...] = ("storage.googleapis.com", ".airtableusercontent.com", "dl.airtable.com")
+# Exact hosts, plus a domain whose subdomains are all allowed (Airtable's per-region file hosts).
+DOWNLOAD_HOSTS: tuple[str, ...] = ("storage.googleapis.com", "dl.airtable.com")
+DOWNLOAD_HOST_DOMAINS: tuple[str, ...] = ("airtableusercontent.com",)
 
 
 def download_host_allowed(url: str) -> bool:
@@ -227,7 +229,7 @@ def download_host_allowed(url: str) -> bool:
     host = (parts.hostname or "").lower()
     if parts.scheme != "https" or not host:
         return False
-    return any(host == suffix.lstrip(".") or host.endswith(suffix) for suffix in DOWNLOAD_HOST_SUFFIXES)
+    return host in DOWNLOAD_HOSTS or any(host == d or host.endswith(f".{d}") for d in DOWNLOAD_HOST_DOMAINS)
 
 
 @dataclass(frozen=True)
