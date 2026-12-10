@@ -31,7 +31,8 @@ class HbjsonFilePublic(BaseModel):
     size_bytes: int
     original_filename: str
     # D-16: drives the "Failed to parse" badge. 'pending' until the
-    # link-step extraction job (model_data.run_extraction_job) completes.
+    # link-step extraction job (model_data.run_extraction_job) completes,
+    # and for a failure recorded under an older parser (retried on read).
     extraction_status: ExtractionStatus
     extraction_error: str | None
 
