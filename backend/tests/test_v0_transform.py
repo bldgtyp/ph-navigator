@@ -646,6 +646,13 @@ def test_an_override_phius_number_is_used_and_makes_the_project_phius(config: Tr
     assert (project["phius_number"], project["cert_programs"]) == ("1841", ["phius"])
 
 
+def test_an_empty_v0_phius_number_is_emitted_as_null(config: TransformConfig) -> None:
+    project_row = {"id": 1, "name": "Demo", "bt_number": BT, "owner_id": 1, "phius_number": ""}
+    _write(config.snapshot_root / BT / "v0" / "projects.json", [project_row])
+    project = cast(dict[str, Any], build_bundle(config, BT).files["project.json"])
+    assert project["phius_number"] is None  # the server stores an empty number as null
+
+
 def test_standing_answers_in_the_default_map_apply_unless_the_override_answers(config: TransformConfig) -> None:
     standing = {"Evidence status": "standing: as listed", "project:client": "standing: left empty"}
     _edit_json(config.maps_dir / "default-map.json", confirmed=standing)

@@ -275,8 +275,8 @@ def _project_meta(
         bt_number=picked["bt_number"] or v0.bt_number,
         client=override.project.client,
         cert_programs=cert,
-        phius_number=picked["phius_number"],
-        phius_dropbox_url=picked["phius_dropbox_url"],
+        phius_number=picked["phius_number"] or None,
+        phius_dropbox_url=picked["phius_dropbox_url"] or None,
         owner_username=owner,
         sources=sources,
     )
