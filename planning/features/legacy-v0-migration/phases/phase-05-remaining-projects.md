@@ -76,6 +76,14 @@ across the 26 dry runs: 302 → 129.
 
 ### 3.2 Airtable window and assembly builder (Wave C)
 
+**Windows implemented on branch `feat/v0-airtable-windows` (2026-12-09),
+stacked on §3.1, not merged.** Evidence in STATUS.md, "Phase 5 §3.2 on
+branch". **No assembly builder:** the one Wave C project without V0
+assemblies has no Airtable material or layer tables, only a list of
+assembly type names (copied from a template base), so there is nothing to
+build layers from. Its assemblies need another source or stay empty; that
+is a decision for its owner.
+
 A transform addition: window types from the Airtable frame-type,
 glazing-type and window-unit tables, matched to the production catalog by
 name as V0's own windows are, and assemblies from Airtable material and

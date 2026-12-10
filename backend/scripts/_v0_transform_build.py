@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from features.project_document.document import ProjectDocumentV1
 from features.project_document.templates import empty_project_document
 from features.projects.models import CreateProjectRequest
+from scripts._v0_transform_airtable_windows import AirtableWindows, build_airtable_windows
 from scripts._v0_transform_apertures import build_apertures
 from scripts._v0_transform_assets import AssetCollector, AssetEntry, AssetLink
 from scripts._v0_transform_catalog import FAMILIES, CatalogResolver, load_catalog
@@ -94,8 +95,14 @@ def _register_unmigrated_files(
 
 
 def _dispose_other_tables(
-    snap: Snapshot, mapfile: MapFile, plans: list[TablePlan], assets: AssetCollector, report: Report
+    snap: Snapshot,
+    mapfile: MapFile,
+    plans: list[TablePlan],
+    consumed: dict[str, str],
+    assets: AssetCollector,
+    report: Report,
 ) -> None:
+    """``consumed``: tables read row by row into other targets (Airtable windows), with the reason."""
     mapped = {p.source.id for p in plans}
     special = [m.source for m in (mapfile.config_table, mapfile.hbjson_table) if m is not None]
     homeless: list[str] = []
@@ -107,7 +114,9 @@ def _dispose_other_tables(
         count = len(snap.records(table.id) or [])
         superseded = next((r for r in mapfile.superseded if r.source.matches(table.name, key)), None)
         rule = next((r for r in mapfile.not_migrated if r.source.matches(table.name, key)), None)
-        if superseded is not None and has[superseded.when_v0_has]:
+        if table.id in consumed:
+            reason = consumed[table.id]
+        elif superseded is not None and has[superseded.when_v0_has]:
             reason = f"superseded by V0 (V0 holds this project's {superseded.when_v0_has})"
         elif rule is not None:
             reason = rule.reason
@@ -393,8 +402,14 @@ def build_bundle(config: TransformConfig, bt_number: str) -> Bundle:
         if snap.assemblies
         else EnvelopeResult()
     )
+    windows: AirtableWindows | None = None
     if snap.apertures:
         build_apertures(snap, resolver, env, report)
+    elif mapfile.window_units is not None:
+        first_row = override.window_units_first_row or mapfile.window_units.first_row
+        windows = build_airtable_windows(
+            snap, mapfile.window_units, first_row, resolver, env, inherited_doc, override.exclude_records, report
+        )
     doc.tables.assemblies = env.assemblies
     doc.tables.project_materials = env.materials
     doc.tables.project_frames = env.frames
@@ -404,7 +419,9 @@ def build_bundle(config: TransformConfig, bt_number: str) -> Bundle:
     _catalog_decisions(resolver, report)
 
     tables = _tables(snap, mapfile, override, doc, assets, inherited_doc, created_at, report)
-    _dispose_other_tables(snap, mapfile, tables.plans, assets, report)
+    if windows is not None and windows.inherited is not None:
+        report.inherited.append(windows.inherited)  # after the mapped tables' "Inherited rows" question
+    _dispose_other_tables(snap, mapfile, tables.plans, windows.table_ids if windows else {}, assets, report)
     model_files = build_model_files(snap, mapfile.hbjson_table, assets, report)
 
     labels = {target: source.split(":", 1)[-1] for source, target in {**env.id_map, **tables.id_map}.items()}

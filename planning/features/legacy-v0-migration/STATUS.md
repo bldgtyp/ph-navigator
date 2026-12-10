@@ -251,6 +251,33 @@ items or latest model file change.
   heat-pump layout, and tables that may have a target (heater and
   heat-pump variants, the Wave C window tables until §3.2).
 
+## Phase 5 §3.2 on branch (2026-12-09)
+
+Window types from the Airtable unit, frame-type and glazing-type tables, for
+projects whose V0 holds none (`_v0_transform_airtable_windows.py`, map
+section `window_units`). Units sharing a name stem form one type, placed on
+a grid by the column and row numbers in their names; a unit spans down its
+column to the next unit, must be as tall as the rows it spans, and must
+agree with the units sharing its row or column, or its type is excluded. Row 1 is the bottom row by default; bases differ, so a
+type with more than one row raises a per-project question. Frames and
+glazings resolve against the catalog by exact name as V0's do. Units with no
+width or height are excluded, never sized by guess. Install psi links are
+counted, not assigned.
+
+- Dry run of the nine Wave C projects: 324 window types built from 453
+  units (134 with every frame and glazing, 190 geometry only); 100 units
+  excluded, all for having no width or height (two bases record none).
+  Every frame and glazing name misses the catalog (65 frame and 11
+  glazing rows across the projects), so no full window type can load until each is aliased or
+  added to the catalog.
+- V0 holds no computed window values for these projects. Compared instead,
+  against Airtable's own formula and lookup columns: every element's grid
+  size equals the unit's metric width and height, and every per-side frame
+  and glazing name equals the unit's lookup.
+- Two pairs of projects hold identical window units (one pair is a
+  template's rows); each project's report asks whether they are its own.
+- Projects with V0 window types and the pilot rebuild byte-identical.
+
 ## Known gaps between transform and target (found by the PR B review)
 
 Neither gives a false pass: the loader's read-back diff fails, but only

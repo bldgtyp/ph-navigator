@@ -147,6 +147,54 @@ class HbjsonTableMap(_Strict):
     date_column: str | None = None
 
 
+class ValueColumn(_Strict):
+    """One source column for a value and its factor to the target unit (``target = value * factor``)."""
+
+    column: str
+    factor: float = 1.0
+
+
+class OperationSpec(_Strict):
+    """A target window operation for one Airtable operation label (``null`` in the map means fixed)."""
+
+    type: Literal["swing", "slide"]
+    directions: list[Literal["left", "right", "up", "down"]] = Field(default_factory=list)
+
+
+class WindowUnitsMap(_Strict):
+    """Columns of the Airtable window tables, for projects whose V0 holds no window types.
+
+    Lists of columns are alternates across bases: the first one holding a value wins.
+    ``group_pattern`` is a regular expression on the unit name with a ``type``
+    group (the window type a unit belongs to) and optional ``column`` and ``row``
+    groups (1-based grid position; empty means 1). ``first_row`` says whether row
+    1 is the top or the bottom row of a window.
+    """
+
+    units: SourceMatch
+    frames: SourceMatch
+    glazings: SourceMatch
+    unit_name: str
+    group_pattern: str = r"^(?P<type>.+)$"
+    first_row: Literal["top", "bottom"] = "bottom"
+    width_mm: list[ValueColumn] = Field(default_factory=list)
+    height_mm: list[ValueColumn] = Field(default_factory=list)
+    sides: dict[Literal["top", "right", "bottom", "left"], list[str]] = Field(default_factory=dict)
+    glazing: list[str] = Field(default_factory=list)
+    operation: list[str] = Field(default_factory=list)
+    operations: dict[str, OperationSpec | None] = Field(default_factory=dict)
+    install_columns: list[str] = Field(default_factory=list)
+    frame_name: str
+    frame_manufacturer: list[str] = Field(default_factory=list)
+    frame_width_mm: list[ValueColumn] = Field(default_factory=list)
+    frame_u_value: list[ValueColumn] = Field(default_factory=list)
+    frame_psi_g: list[ValueColumn] = Field(default_factory=list)
+    glazing_name: str
+    glazing_manufacturer: list[str] = Field(default_factory=list)
+    glazing_u_value: list[ValueColumn] = Field(default_factory=list)
+    glazing_g_value: list[ValueColumn] = Field(default_factory=list)
+
+
 class AssemblyRules(_Strict):
     type_by_name_prefix: dict[str, str] = Field(default_factory=dict)
     default_type: str = "other"
@@ -169,6 +217,7 @@ class MapFile(_Strict):
     not_migrated: list[NotMigratedRule] = Field(default_factory=list)
     config_table: ConfigTableMap | None = None
     hbjson_table: HbjsonTableMap | None = None
+    window_units: WindowUnitsMap | None = None
     # Standing answers: decision key → the answer every project gets unless its
     # override answers the same key (MapOverride.confirmed wins).
     confirmed: dict[str, str] = Field(default_factory=dict)
@@ -204,6 +253,8 @@ class MapOverride(_Strict):
     # from "Decisions needed" to "Decisions applied" with this text.
     confirmed: dict[str, str] = Field(default_factory=dict)
     table_options: dict[str, TableOptions] = Field(default_factory=dict)
+    # Row 1 of an Airtable window type is its top or bottom row (overrides MapFile.window_units.first_row).
+    window_units_first_row: Literal["top", "bottom"] | None = None
 
 
 # ---------------------------------------------------------------- report
