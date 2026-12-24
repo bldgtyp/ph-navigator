@@ -195,6 +195,41 @@ def test_primary_shade_groups_merged(primary_data: CombinedModelDataSchema) -> N
         assert mesh.faces
 
 
+def _primary_hbjson_with_window_overhang() -> dict[str, Any]:
+    """The primary fixture plus one window overhang, as a saved HBJSON dict.
+
+    Honeybee writes `is_detached` only when it is true, so the overhang's
+    dict has no such key; the fixture's own shades are all detached.
+    """
+    model = _load_primary_model()
+    model.apertures[0].overhang(0.5)
+    hbjson = model.to_dict()
+    overhangs = [
+        shade
+        for room in hbjson["rooms"]
+        for face in room["faces"]
+        for aperture in face.get("apertures") or []
+        for shade in aperture.get("outdoor_shades") or []
+    ]
+    assert overhangs and all("is_detached" not in shade for shade in overhangs)
+    return hbjson
+
+
+def test_window_overhang_loads_as_attached_shade_group(primary_data: CombinedModelDataSchema) -> None:
+    """Issue #143: a shade with no `is_detached` key reads as attached."""
+    data = extract_model_data(parse_hb_model(_primary_hbjson_with_window_overhang()))
+
+    assert data.load_summary.shade_groups_extracted == primary_data.load_summary.shade_groups_extracted + 1
+    detached = {group.shades[0].is_detached for group in data.shading_elements}
+    assert detached == {True, False}
+    (overhang,) = [group.shades[0] for group in data.shading_elements if not group.shades[0].is_detached]
+    assert overhang.geometry.mesh is not None
+    assert overhang.geometry.mesh.faces
+
+    wire = data.model_dump(mode="json", by_alias=True)
+    assert [group["shades"][0]["is_detached"] for group in wire["shading_elements"]].count(False) == 1
+
+
 def test_primary_ventilation_duct_type_normalized(primary_data: CombinedModelDataSchema) -> None:
     """One system shared across 4 rooms dedupes to one DTO; duct_type is
     forced from list membership (crit. 7) — the fixture's GH export tags
