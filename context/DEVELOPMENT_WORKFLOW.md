@@ -62,7 +62,8 @@ The workflow refuses to run unless the triggering ref is the tip of `main` —
 production history stays linear, and an old tag can't ship stale code onto a
 newer database schema. It then waits for the required CI checks on that commit
 to pass, hits both Render deploy hooks pinned to the exact commit (`&ref=`),
-polls `https://api.ph-nav.com/api/v1/version` until `git_sha` matches, and
+polls `https://api.ph-nav.com/api/v1/version` and
+`https://www.ph-nav.com/version.json` until each `git_sha` matches, and
 smoke-checks the public surfaces.
 
 ### Agent Deploys
@@ -70,15 +71,24 @@ smoke-checks the public surfaces.
 An agent may deploy without asking when its merged work needs to be live. The
 deploy ships everything on `main`, not only that work, so:
 
-1. Compare the live `git_sha` (`https://api.ph-nav.com/api/v1/version`) with
-   `origin/main` and read what else would ship. Stop and ask Ed if any of it is
-   unclear, or if a database migration in it has not been reviewed.
+1. Run `git fetch origin main`, compare the live API `git_sha` with
+   `origin/main`, and read what else would ship. Stop and ask Ed if any of it is
+   unclear, or if it holds a database migration without the backup that
+   `context/PRODUCTION_DEPLOYMENT.md` requires first.
 2. Confirm CI is green on the tip of `main`, then run
    `gh workflow run deploy.yml --ref main`. Do not push a `v*` tag.
-3. When the run finishes, confirm the API and web `git_sha` match that commit
-   and `/api/v1/ready` is healthy. Report the commit and the result to Ed.
+3. When the run finishes, confirm both `git_sha` values above match that commit
+   and `https://api.ph-nav.com/api/v1/ready` is healthy. Report the commit and
+   the result to Ed.
 
-If the run fails or production looks wrong, stop and report it.
+An agent may also set Render dashboard values on `ph-navigator-api` and
+`ph-navigator-web`, and rebuild them. Here "rebuild" means building the existing
+service again, not deleting or recreating it. Rebuild the live commit; to ship a
+newer one, use the steps above. Keep auto-deploy off, keep `render.prod.yaml` in
+step with any non-secret value, and check and report as in step 3. The database
+and the V0 services are not included.
+
+If a run fails or production looks wrong, stop and report it.
 
 ### Deploy Setup
 
