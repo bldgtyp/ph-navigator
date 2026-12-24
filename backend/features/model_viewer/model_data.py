@@ -3,9 +3,9 @@
 One parse does both jobs: the link-step background task parses the HBJSON
 once, writes the geometry-summary columns, and persists the full
 `CombinedModelData` JSON to R2 gzip'd under a derived key. `/model_data`
-streams that artifact with immutable cache headers — there is no
-per-request parse and no in-process model cache (US-VIEW-7 crit. 9 as
-amended by D-15).
+streams that artifact, which browsers keep and recheck by ETag — there is
+no per-request parse and no in-process model cache (US-VIEW-7 crit. 9 as
+amended by D-15, and by issue #146: a stored artifact can be rebuilt).
 
 Error taxonomy (D-16): `ModelParseError` is permanent for the parser that
 raised it (`extraction_status` flips to 'failed', Retry is hidden, and the
@@ -43,12 +43,21 @@ from features.shared.errors import api_error
 
 log = structlog.get_logger(__name__)
 
-_CACHE_CONTROL = "private, max-age=31536000, immutable"
+# Not `immutable`: a rebuilt artifact keeps its URL, so browsers recheck it by ETag.
+_CACHE_CONTROL = "private, no-cache"
+
+# The stored artifact's name, and the names before it, newest first. When an
+# extraction fix has to reach files that are already extracted, raise the
+# version and add the old name to the tuple: each file is then rebuilt on its
+# next read. Keep the older names, as a file may not have been read in between.
+# v2 (#146): every ventilation and hot water system, not one per display name.
+_ARTIFACT_NAME = "model_data.v2.json.gz"
+PREVIOUS_ARTIFACT_NAMES = ("model_data.json.gz",)
 
 
 def model_data_object_key(asset_id: str) -> str:
     """Derived-artifact key convention (D-15) — NOT a `project_assets` row."""
-    return f"derived/{asset_id}/model_data.json.gz"
+    return f"derived/{asset_id}/{_ARTIFACT_NAME}"
 
 
 def is_current_failure(row: Mapping[str, Any]) -> bool:
@@ -83,16 +92,17 @@ def serve_model_data(
     storage: AssetStorage,
     if_none_match: str | None = None,
 ) -> Response:
-    """Stream the precomputed artifact with immutable caching (D-15).
+    """Stream the precomputed artifact, revalidated by ETag (D-15).
 
     Self-healing: a missing/unreadable artifact on a non-failed row is
     re-extracted synchronously, persisted, and served — this also covers
-    rows the background job never reached (e.g. MCP-created links).
+    rows the background job never reached (e.g. MCP-created links) and
+    artifacts stored before `_ARTIFACT_NAME` last changed.
     """
     artifact = _load_artifact(file_id, access, storage)
     etag = f'"{hashlib.sha256(artifact).hexdigest()[:32]}"'
     headers = {"Cache-Control": _CACHE_CONTROL, "ETag": etag, "Content-Encoding": "gzip"}
-    if if_none_match == etag:
+    if if_none_match is not None and if_none_match.removeprefix("W/") == etag:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     return Response(content=artifact, media_type="application/json", headers=headers)
 
@@ -120,19 +130,33 @@ def _load_artifact(file_id: UUID, access: ProjectAccess, storage: AssetStorage) 
     if is_current_failure(target):
         raise _permanent_error(target["extraction_error"])
 
-    if target["extraction_status"] == "success":
+    previous: bytes | None = None
+    opened_before = target["extraction_status"] == "success"
+    if opened_before:
         try:
             return storage.get_object(model_data_object_key(target["asset_id"]))
         except Exception as exc:
             log.warning("model_viewer.model_data.artifact_missing", file_id=str(file_id), error=str(exc))
+        previous = _previous_artifact(storage, target["asset_id"])
 
     try:
-        return _extract_and_persist(storage, access.project_id, file_id, target["asset_id"], target["object_key"])
-    except ModelParseError as exc:
-        raise _permanent_error(str(exc)) from exc
-    except HTTPException:
-        raise
+        return _extract_and_persist(
+            storage,
+            access.project_id,
+            file_id,
+            target["asset_id"],
+            target["object_key"],
+            record_failure=not opened_before,
+        )
     except Exception as exc:
+        if previous is not None:
+            # The next read tries the rebuild again.
+            log.warning("model_viewer.model_data.rebuild_failed", file_id=str(file_id), error=str(exc))
+            return previous
+        if isinstance(exc, ModelParseError):
+            raise _permanent_error(str(exc)) from exc
+        if isinstance(exc, HTTPException):
+            raise
         log.warning("model_viewer.model_data.transient_failure", file_id=str(file_id), error=str(exc))
         raise api_error(
             status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -142,17 +166,30 @@ def _load_artifact(file_id: UUID, access: ProjectAccess, storage: AssetStorage) 
         ) from exc
 
 
+def _previous_artifact(storage: AssetStorage, asset_id: str) -> bytes | None:
+    for name in PREVIOUS_ARTIFACT_NAMES:
+        try:
+            return storage.get_object(f"derived/{asset_id}/{name}")
+        except Exception as exc:
+            log.info("model_viewer.model_data.previous_artifact_missing", asset_id=asset_id, name=name, error=str(exc))
+    return None
+
+
 def _extract_and_persist(
     storage: AssetStorage,
     project_id: UUID,
     file_id: UUID,
     asset_id: str,
     object_key: str,
+    *,
+    record_failure: bool = True,
 ) -> bytes:
     """The single extraction pass (D-15): summary columns + R2 artifact.
 
-    Raises `ModelParseError` after marking the row 'failed' (permanent);
-    any other exception is transient and leaves the row untouched.
+    Raises `ModelParseError` after marking the row 'failed' (permanent).
+    `record_failure` is off for a file that opened before: its older artifact
+    may still be readable later. Any other exception is transient and leaves
+    the row untouched.
     """
     raw = storage.get_object(object_key)
     try:
@@ -162,8 +199,11 @@ def _extract_and_persist(
             raise ModelParseError(f"Invalid JSON: {exc}") from exc
         model = parse_hb_model(hbjson)
     except ModelParseError as exc:
-        with transaction() as conn:
-            repository.set_extraction_failed(conn, project_id, file_id, error=str(exc), parser_version=PARSER_VERSION)
+        if record_failure:
+            with transaction() as conn:
+                repository.set_extraction_failed(
+                    conn, project_id, file_id, error=str(exc), parser_version=PARSER_VERSION
+                )
         log.warning("model_viewer.extraction.parse_failed", file_id=str(file_id), error=str(exc))
         raise
 

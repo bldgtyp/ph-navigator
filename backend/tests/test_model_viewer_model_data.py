@@ -9,6 +9,7 @@ extraction contract (golden counts, SI wire) lives in
 
 from __future__ import annotations
 
+import gzip
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -27,7 +28,7 @@ from features.model_viewer.model_data import model_data_object_key
 from main import app
 from tests.test_assets_service import NoopThumbnailer
 from tests.test_mcp import clean_mcp_tables
-from tests.test_model_viewer_extraction import _primary_hbjson_with_window_overhang
+from tests.test_model_viewer_extraction import _model_with_same_named_systems, _primary_hbjson_with_window_overhang
 from tests.test_model_viewer_files import (
     FakeR2Client,
     _files_url,
@@ -133,7 +134,8 @@ def test_model_data_round_trip_headers_and_payload(clean_document_tables: None, 
 
     response = client.get(_model_data_url(project["id"], file_row["id"]))
     assert response.status_code == 200
-    assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
+    # A stored artifact can be rebuilt (issue #146), so browsers must recheck it.
+    assert response.headers["cache-control"] == "private, no-cache"
     assert response.headers["content-encoding"] == "gzip"
     etag = response.headers["etag"]
 
@@ -162,8 +164,9 @@ def test_model_data_round_trip_headers_and_payload(clean_document_tables: None, 
     # V1 alias names for airflow (m³/s semantics asserted in extraction tests).
     assert {"_v_sup", "_v_eta", "_v_tran"} <= payload["spaces"][0]["properties"]["ph"].keys()
 
-    revalidated = client.get(_model_data_url(project["id"], file_row["id"]), headers={"If-None-Match": etag})
-    assert revalidated.status_code == 304
+    for sent in (etag, f"W/{etag}"):  # A proxy may weaken the ETag.
+        revalidated = client.get(_model_data_url(project["id"], file_row["id"]), headers={"If-None-Match": sent})
+        assert revalidated.status_code == 304
 
 
 def test_per_feature_routes_return_model_data_subsets(clean_document_tables: None, fake_r2: FakeR2Client) -> None:
@@ -382,6 +385,78 @@ def test_missing_artifact_self_heals_on_read(clean_document_tables: None, fake_r
     healed_again = client.get(_model_data_url(project["id"], file_row["id"]))
     assert healed_again.status_code == 200
     assert client.get(_files_url(project["id"])).json()["items"][0]["extraction_status"] == "success"
+
+
+# ------------- artifacts stored by an older extraction (issue #146) ---------
+
+
+def _store_as_older_artifact(storage: FakeR2Client, asset_id: str, artifact: bytes) -> None:
+    """Leave a file as an earlier deployment did: extracted, stored under the first key."""
+    del storage.objects[model_data_object_key(asset_id)]
+    storage.put_object(f"derived/{asset_id}/model_data.json.gz", artifact, "application/json")
+
+
+def test_artifact_from_an_older_extraction_is_rebuilt_on_the_next_read(
+    clean_document_tables: None, fake_r2: FakeR2Client
+) -> None:
+    client = signed_in_client()
+    project = create_project(client)
+    model = json.dumps(_model_with_same_named_systems().to_dict()).encode()
+    file_row = _linked_file(client, fake_r2, project["id"], model)
+    url = _model_data_url(project["id"], file_row["id"])
+    current = client.get(url)
+    assert len(current.json()["ventilation_systems"]) == len(current.json()["hot_water_systems"]) == 2
+
+    older = current.json()
+    del older["ventilation_systems"][0], older["hot_water_systems"][0]
+    _store_as_older_artifact(fake_r2, file_row["asset_id"], gzip.compress(json.dumps(older).encode()))
+
+    rebuilt = client.get(url)
+    assert rebuilt.json() == current.json()
+    assert model_data_object_key(file_row["asset_id"]) in fake_r2.objects
+
+
+@pytest.mark.parametrize("error", [ModelParseError("refused by this parser"), RuntimeError("extraction broke")])
+def test_older_artifact_is_served_when_it_cannot_be_rebuilt(
+    clean_document_tables: None, fake_r2: FakeR2Client, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    """A model that opened before the rebuild still opens, and is not marked failed."""
+    client = signed_in_client()
+    project = create_project(client)
+    file_row = _linked_file(client, fake_r2, project["id"], PRIMARY_BYTES)
+    older = gzip.compress(b'{"faces": ["older"]}')
+    _store_as_older_artifact(fake_r2, file_row["asset_id"], older)
+
+    def cannot_parse(_hbjson: dict[str, Any]) -> None:
+        raise error
+
+    monkeypatch.setattr(model_data, "parse_hb_model", cannot_parse)
+
+    response = client.get(_model_data_url(project["id"], file_row["id"]))
+    assert (response.status_code, response.json()) == (200, {"faces": ["older"]})
+    assert client.get(_files_url(project["id"])).json()["items"][0]["extraction_status"] == "success"
+    assert model_data_object_key(file_row["asset_id"]) not in fake_r2.objects  # The next read tries again.
+
+
+def test_model_that_opened_before_recovers_when_its_older_artifact_is_unreadable_once(
+    clean_document_tables: None, fake_r2: FakeR2Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A storage error during a refused rebuild must not mark the file failed for good."""
+    client = signed_in_client()
+    project = create_project(client)
+    file_row = _linked_file(client, fake_r2, project["id"], PRIMARY_BYTES)
+    url = _model_data_url(project["id"], file_row["id"])
+    _store_as_older_artifact(fake_r2, file_row["asset_id"], gzip.compress(b'{"faces": ["older"]}'))
+    monkeypatch.setattr(model_data, "PREVIOUS_ARTIFACT_NAMES", ("unreadable",))
+
+    def refuse(_hbjson: dict[str, Any]) -> None:
+        raise ModelParseError("refused by this parser")
+
+    monkeypatch.setattr(model_data, "parse_hb_model", refuse)
+    assert client.get(url).status_code == 422
+
+    monkeypatch.setattr(model_data, "PREVIOUS_ARTIFACT_NAMES", ("unreadable", "model_data.json.gz"))
+    assert client.get(url).json() == {"faces": ["older"]}
 
 
 # ------------------------------- MCP tools ---------------------------------
