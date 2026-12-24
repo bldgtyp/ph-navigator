@@ -25,7 +25,7 @@ workflow.
 | Apex | `https://ph-nav.com` redirects to `https://www.ph-nav.com/` |
 | API | `https://api.ph-nav.com` |
 | Runtime MCP endpoint | `https://api.ph-nav.com/mcp` |
-| Legacy V0 | `https://v0.ph-nav.com` |
+| Legacy V0 | `https://v0.ph-nav.com` (suspended 2026-12-10; returns `503`) |
 | Current repo | `https://github.com/bldgtyp/ph-navigator` |
 | Legacy V0 repo | `https://github.com/bldgtyp/ph-navigator_v0` |
 | Production Blueprint | `render.prod.yaml` |
@@ -64,8 +64,9 @@ still stay deployable — the next deploy always ships its latest commit.
 
 ### Legacy V0
 
-V0 remains live by design. Do not delete or mutate it unless Ed explicitly asks
-for V0 work.
+V0 is suspended, not deleted. All three resources below were suspended in Render
+on 2026-12-10 after its projects were migrated (GitHub issue #128). Do not
+resume, delete or change them unless Ed explicitly asks for V0 work.
 
 | Resource | Render name | ID | Notes |
 |---|---|---|---|
@@ -394,7 +395,7 @@ Expected:
   40-character `git_sha`.
 - `https://www.ph-nav.com` returns `200`.
 - `https://ph-nav.com` redirects to `https://www.ph-nav.com/`.
-- `https://v0.ph-nav.com` returns `200`.
+- `https://v0.ph-nav.com` returns `503` (suspended 2026-12-10).
 
 CORS preflight spot check:
 

@@ -218,7 +218,8 @@ Exit: every ledger row is `migrated` or `not migrating`.
 
 1. Recheck the PRD §7 gates. Search every sibling repository and the
    partners' tooling for the V0 URLs.
-2. Suspend the V0 web service and static site. Confirm from Render's own
+2. **Done 2026-12-10** (the database too; billing check not recorded).
+   Suspend the V0 web service and static site. Confirm from Render's own
    documentation, at that time, what suspension does to billing for the web
    service and for the database.
 3. Soak for an agreed period.

@@ -1,6 +1,6 @@
 ---
-DATE: 2026-12-09
-TIME: 11:00 EST
+DATE: 2026-12-24
+TIME: 14:00 EST
 STATUS: In progress
 AUTHOR: Claude (with Ed May)
 SCOPE: Current state, open decisions and verification ledger for the V0 migration.
@@ -11,6 +11,13 @@ ISSUE: https://github.com/bldgtyp/ph-navigator/issues/128
 # Legacy V0 migration — status
 
 ## State
+
+**Phase 6 started: V0 is suspended and soaking (2026-12-10).** The static
+site, the web service and the Postgres instance are all suspended in Render,
+on purpose (Ed confirmed 2026-12-24). `v0.ph-nav.com` returns 503, which is
+expected. Nothing is deleted. All 28 projects are migrated (24) or not
+migrating (4). What remains is under "Phase 6" below; the rest of this
+section and "Next step" are the history of Phases 3 to 5.
 
 **Phase 3 started: spike done, spec drafted (2026-12-02).** Phases 1 and 2
 are committed on the migration branch (not merged, no pull request yet).
@@ -32,7 +39,22 @@ under the repository's own test setup. The frontend job, which this work
 does not touch, had one failing test on the workstation's newer Node
 version; the pull request's CI run is the check of record.
 
-## Next step
+## Phase 6 — open items
+
+Suspension (PLAN Phase 6, step 2) is done. Still open:
+
+1. Phase 5 closeout: merge
+   [#140](https://github.com/bldgtyp/ph-navigator/pull/140) and revoke the
+   project-create tokens.
+2. Soak length: none is recorded. Ed sets the end date.
+3. PRD §7 gates 2 to 4 have no recorded check: the dump and snapshots in two
+   places, no remaining consumer of the V0 URLs, and both partners' word that
+   they have stopped using V0. Record each one before any deletion.
+4. Billing while suspended (web service and database): not recorded.
+5. Deletion needs Ed's explicit instruction for each resource (PLAN Phase 6,
+   step 4).
+
+## Next step (history, Phases 3 to 5)
 
 PR A (the new agent tools,
 [#129](https://github.com/bldgtyp/ph-navigator/pull/129)) is merged to
@@ -393,3 +415,4 @@ cleared) and a membrane layer's thickness (restored after the pick).
 | 2026-12-10 | Merge mode review (#139) | Gemini (gemini-4-neon-xhigh, findings checked by Claude Sonnet) on `cdc338af`, then on the fixes `0b74946e` | Round 1: 1 P1 (a finish run stopped after its save could not be rerun) and recovery gaps, fixed with tests. Round 2: no P0/P1; three edge cases left (mistyped `--finish`, a bundle with no status items, a save landing during the finish run). Backend 2,227 passed, 7 skipped; CI green |
 | 2026-12-10 | Wave D: 2242 merged in production | Loader `--merge-into` (draft), Ed's review, then `--finish` | Draft and saved version: part A 0, part B 0; no placeholder ids left; R equal. 57 files uploaded for the rows; 10 status items created, 0 mismatches; weather source attached and read back. Saved in «Working», not as a named version |
 | 2026-12-10 | Wave E: 2211 loaded and saved in production | Capture re-read from Airtable (13 of 13 tables equal); loader into local dev, then production draft; Ed's review; `--resume --save`; independent read-back of the saved version | Local and production: 0 unexpected, 44 allowed; counts, computed values and status equal; no draft left; owner Ed. 21 files, 10 status items |
+| 2026-12-24 | Phase 6: V0 suspended | Render's record for the three resources, read-only, and a request to each public V0 URL. Ed confirmed the suspension was intended | Web service suspended 2026-12-10 22:01:09 UTC and static site 22:01:20 UTC, both by the workspace user; Postgres status `suspended`, last changed 22:00:20 UTC the same day. All three URLs return 503 «suspended by its owner». The production app is unaffected |
