@@ -58,8 +58,9 @@ server correlation, without copying model contents into console logs.
 The reader treats type-only `ElectricEquipmentPhProperties` (including the
 abridged variant) as the library's empty optional extension. Populated bags
 still validate normally, and parsing restores the caller's original JSON.
-Existing persisted extraction failures remain failed until explicitly reprocessed;
-a parser deployment alone does not invalidate those stored failures.
+A stored extraction failure is permanent only under the parser that produced it.
+After a parsing-library update (such as a new `honeybee-ph`) the file lists as
+pending and the next read parses it again.
 
 `m` toggles measure, `f` fits, `h` homes, digits pick a lens, `⌘/Ctrl-C`
 copies the selected element's identifier. `Esc` cascades: exit measure →

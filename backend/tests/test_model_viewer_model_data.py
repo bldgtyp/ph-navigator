@@ -22,7 +22,7 @@ import features.mcp.tools_model_viewer as mcp_tools
 from database import connection, transaction
 from features.assets.service import AssetService
 from features.model_viewer import model_data
-from features.model_viewer.extraction import PARSER_VERSION
+from features.model_viewer.extraction import PARSER_VERSION, ModelParseError, parse_hb_model
 from features.model_viewer.model_data import model_data_object_key
 from main import app
 from tests.test_assets_service import NoopThumbnailer
@@ -224,6 +224,34 @@ def test_unparseable_file_yields_permanent_error(clean_document_tables: None, fa
         json={"display_name": "broken upload"},
     )
     assert renamed.status_code == 200
+
+
+def test_conflicting_identifier_refusal_reaches_the_user_in_full(
+    clean_document_tables: None, fake_r2: FakeR2Client
+) -> None:
+    """Issue #141: honeybee-ph 2.x refuses a 1.x file in which two different
+    objects share an identifier. Its message says what to fix, so the file
+    list and /model_data must both carry all of it."""
+    hbjson = json.loads(PRIMARY_BYTES)
+    system = hbjson["rooms"][1]["properties"]["ph_hvac"]["ventilation_system"]
+    system["ventilation_unit"]["sensible_heat_recovery"] = 0.123
+    with pytest.raises(ModelParseError) as refusal:
+        parse_hb_model(hbjson)
+    message = str(refusal.value)
+    assert system["identifier"] in message
+    assert "share the identifier" in message
+    assert "differ in: ventilation_unit" in message
+    assert "give a separate installation its own new Ventilation System" in message  # the fix, at the end
+
+    client = signed_in_client()
+    project = create_project(client)
+    file_row = _linked_file(client, fake_r2, project["id"], json.dumps(hbjson).encode())
+
+    listed = client.get(_files_url(project["id"])).json()["items"][0]
+    assert (listed["extraction_status"], listed["extraction_error"]) == ("failed", message)
+    response = client.get(_model_data_url(project["id"], file_row["id"]))
+    assert response.status_code == 422
+    assert response.json()["message"] == message
 
 
 @pytest.mark.parametrize("parser_version", [None, "honeybee-ph==1.33.19"])
