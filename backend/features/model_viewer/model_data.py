@@ -46,12 +46,13 @@ log = structlog.get_logger(__name__)
 # Not `immutable`: a rebuilt artifact keeps its URL, so browsers recheck it by ETag.
 _CACHE_CONTROL = "private, no-cache"
 
-# The stored artifact's key, and the key before it. When an extraction fix has
-# to reach files that are already extracted, raise the version in the first and
-# move its old value to the second: each file is then rebuilt on its next read.
+# The stored artifact's name, and the names before it, newest first. When an
+# extraction fix has to reach files that are already extracted, raise the
+# version and add the old name to the tuple: each file is then rebuilt on its
+# next read. Keep the older names, as a file may not have been read in between.
 # v2 (#146): every ventilation and hot water system, not one per display name.
 _ARTIFACT_NAME = "model_data.v2.json.gz"
-_PREVIOUS_ARTIFACT_NAME = "model_data.json.gz"
+PREVIOUS_ARTIFACT_NAMES = ("model_data.json.gz",)
 
 
 def model_data_object_key(asset_id: str) -> str:
@@ -130,7 +131,8 @@ def _load_artifact(file_id: UUID, access: ProjectAccess, storage: AssetStorage) 
         raise _permanent_error(target["extraction_error"])
 
     previous: bytes | None = None
-    if target["extraction_status"] == "success":
+    opened_before = target["extraction_status"] == "success"
+    if opened_before:
         try:
             return storage.get_object(model_data_object_key(target["asset_id"]))
         except Exception as exc:
@@ -144,11 +146,11 @@ def _load_artifact(file_id: UUID, access: ProjectAccess, storage: AssetStorage) 
             file_id,
             target["asset_id"],
             target["object_key"],
-            record_failure=previous is None,
+            record_failure=not opened_before,
         )
     except Exception as exc:
         if previous is not None:
-            # The model opened before, so it still opens; the next read tries again.
+            # The next read tries the rebuild again.
             log.warning("model_viewer.model_data.rebuild_failed", file_id=str(file_id), error=str(exc))
             return previous
         if isinstance(exc, ModelParseError):
@@ -165,10 +167,12 @@ def _load_artifact(file_id: UUID, access: ProjectAccess, storage: AssetStorage) 
 
 
 def _previous_artifact(storage: AssetStorage, asset_id: str) -> bytes | None:
-    try:
-        return storage.get_object(f"derived/{asset_id}/{_PREVIOUS_ARTIFACT_NAME}")
-    except Exception:
-        return None  # Usual case for a file first extracted under the current name.
+    for name in PREVIOUS_ARTIFACT_NAMES:
+        try:
+            return storage.get_object(f"derived/{asset_id}/{name}")
+        except Exception as exc:
+            log.info("model_viewer.model_data.previous_artifact_missing", asset_id=asset_id, name=name, error=str(exc))
+    return None
 
 
 def _extract_and_persist(
@@ -182,9 +186,10 @@ def _extract_and_persist(
 ) -> bytes:
     """The single extraction pass (D-15): summary columns + R2 artifact.
 
-    Raises `ModelParseError` after marking the row 'failed' (permanent),
-    unless `record_failure` is off; any other exception is transient and
-    leaves the row untouched.
+    Raises `ModelParseError` after marking the row 'failed' (permanent).
+    `record_failure` is off for a file that opened before: its older artifact
+    may still be readable later. Any other exception is transient and leaves
+    the row untouched.
     """
     raw = storage.get_object(object_key)
     try:

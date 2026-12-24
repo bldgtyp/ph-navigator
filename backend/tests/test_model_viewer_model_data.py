@@ -438,6 +438,27 @@ def test_older_artifact_is_served_when_it_cannot_be_rebuilt(
     assert model_data_object_key(file_row["asset_id"]) not in fake_r2.objects  # The next read tries again.
 
 
+def test_model_that_opened_before_recovers_when_its_older_artifact_is_unreadable_once(
+    clean_document_tables: None, fake_r2: FakeR2Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A storage error during a refused rebuild must not mark the file failed for good."""
+    client = signed_in_client()
+    project = create_project(client)
+    file_row = _linked_file(client, fake_r2, project["id"], PRIMARY_BYTES)
+    url = _model_data_url(project["id"], file_row["id"])
+    _store_as_older_artifact(fake_r2, file_row["asset_id"], gzip.compress(b'{"faces": ["older"]}'))
+    monkeypatch.setattr(model_data, "PREVIOUS_ARTIFACT_NAMES", ("unreadable",))
+
+    def refuse(_hbjson: dict[str, Any]) -> None:
+        raise ModelParseError("refused by this parser")
+
+    monkeypatch.setattr(model_data, "parse_hb_model", refuse)
+    assert client.get(url).status_code == 422
+
+    monkeypatch.setattr(model_data, "PREVIOUS_ARTIFACT_NAMES", ("unreadable", "model_data.json.gz"))
+    assert client.get(url).json() == {"faces": ["older"]}
+
+
 # ------------------------------- MCP tools ---------------------------------
 
 

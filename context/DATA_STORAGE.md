@@ -304,11 +304,11 @@ already-extracted model keeps the old one. For each such change, decide:
   the frontend degrade gracefully when the field is absent: fall back to an
   "unassigned" rendering rather than throwing.
 - **Old files are wrong and must be rebuilt** (for example #146, which had
-  dropped systems). Raise the version in `_ARTIFACT_NAME` and move its old value
-  to `_PREVIOUS_ARTIFACT_NAME`. No migration or production SQL is needed: each
-  file is extracted again on its next read. That read takes as long as the
-  extraction. If the rebuild fails, the previous artifact is served, the row
-  stays `'success'`, and the next read tries again.
+  dropped systems). Raise the version in `_ARTIFACT_NAME` and add its old value
+  to `PREVIOUS_ARTIFACT_NAMES`, keeping the older names. No migration or
+  production SQL is needed: each file is extracted again on its next read. That
+  read takes as long as the extraction. If the rebuild fails, the newest older
+  artifact is served, the row stays `'success'`, and the next read tries again.
 
 Other rules on the read path:
 
