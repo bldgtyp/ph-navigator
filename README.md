@@ -3,8 +3,8 @@
 The current PH-Navigator web app for viewing and managing Passive House project
 data. It is the JSON-document / versioned-save rebuild that became the
 canonical `bldgtyp/ph-navigator` repo during the 2026-06 production rollout.
-The legacy app is preserved as V0 in `bldgtyp/ph-navigator_v0` and remains
-available at `https://v0.ph-nav.com`.
+The legacy app is preserved as V0 in `bldgtyp/ph-navigator_v0`. Its site,
+`https://v0.ph-nav.com`, has been offline since 2026-12-10.
 
 **Status:** production is live at `https://www.ph-nav.com`, with the API at
 `https://api.ph-nav.com`. Some historical planning and requirements docs still

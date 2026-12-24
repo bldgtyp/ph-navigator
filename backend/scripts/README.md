@@ -98,3 +98,47 @@ cd backend && uv run python scripts/check_project_document_upgrade.py --fixtures
 cd backend && uv run python scripts/check_project_document_upgrade.py --db --strict
 cd backend && uv run python scripts/check_project_document_upgrade.py --db --fielddef-drift --strict
 ```
+
+## Legacy V0 migration (one-off)
+
+Three tools move projects out of the legacy V0 app: two offline, one loader. Plan and
+status: `planning/features/legacy-v0-migration/`. Project identity, the V0
+address, snapshots, maps and bundles live only under gitignored
+`working/legacy-v0-migration/`; no tool holds any of it.
+
+```bash
+cd backend
+uv run python -m scripts.v0_snapshot extract --project <number> --stage records|full
+uv run python -m scripts.v0_snapshot report
+uv run python -m scripts.v0_transform build --project <number>
+uv run python -m scripts.v0_load --bundle <bundle dir> --credentials <file> [--bt-number <n>] [--save-as <name>] [--resume <project id>]
+```
+
+- `scripts.v0_snapshot` captures a read-only raw snapshot per project: V0 rows
+  parsed from a `pg_dump` file, V0's computed values through an allowlist of
+  read-only routes, bucket files, and Airtable records with their attachment
+  bytes. It writes nothing to V0, Airtable or PH-Navigator. `report` is
+  offline.
+- `scripts.v0_transform` is pure and offline. It turns one snapshot into a
+  bundle: a project document that passes `ProjectDocumentV1` validation,
+  project metadata, an asset manifest, an id map and a mapping report. Column
+  mappings come from private map files, not from the engine. Two builds of the
+  same inputs are byte-identical.
+- `scripts.v0_load` loads one bundle into a new project through MCP agent
+  tools only (file bytes go to the signed upload URLs). It runs a no-write
+  preflight first (number free, every catalog name resolves in the target's
+  catalog, every file matches its hash), refuses a number already in use,
+  and ends at a draft unless asked: `--save` commits it into the active
+  version and `--save-as` into a new named version, each only after the
+  verify passes, and the saved version is diffed again. It reads the draft back and writes the diff
+  against the bundle, the id maps and the computed-value checks beside the
+  bundle. `--credentials` is an explicit credential file holding a
+  user-scoped token with `project:create`; it never defaults to the
+  everyday `~/.config/phn/credentials.json`.
+  The id maps are written as each step produces them. A call that breaks at
+  the transport is sent again once on a fresh MCP session when it was never
+  sent or only reads, and status items are listed before they are sent
+  again; any other write broken in flight stops the load. `--resume <project
+  id>` finishes a stopped load: it never creates a project, reuses or
+  rebuilds the id maps, creates status items only when the project has none,
+  and verifies the draft.
