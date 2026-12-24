@@ -66,7 +66,8 @@ still stay deployable — the next deploy always ships its latest commit.
 
 V0 is suspended, not deleted. All three resources below were suspended in Render
 on 2026-12-10 after its projects were migrated (GitHub issue #128). Do not
-resume, delete or change them unless Ed explicitly asks for V0 work.
+resume, delete or change them unless Ed explicitly asks for V0 work. V0 stays
+suspended until at least 2027-06-10 before any removal is considered.
 
 | Resource | Render name | ID | Notes |
 |---|---|---|---|

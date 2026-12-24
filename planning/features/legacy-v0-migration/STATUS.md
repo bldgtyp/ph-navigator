@@ -43,10 +43,12 @@ version; the pull request's CI run is the check of record.
 
 Suspension (PLAN Phase 6, step 2) is done. Still open:
 
-1. Phase 5 closeout: merge
-   [#140](https://github.com/bldgtyp/ph-navigator/pull/140) and revoke the
-   project-create tokens.
-2. Soak length: none is recorded. Ed sets the end date.
+1. Phase 5 closeout: revoke the project-create tokens.
+   [#140](https://github.com/bldgtyp/ph-navigator/pull/140) is merged
+   (2026-12-24).
+2. Soak: at least six months (Ed, 2026-12-24). Counted from the suspension,
+   V0 stays suspended until 2027-06-10 at the earliest. That date opens the
+   question of removal; it does not schedule one.
 3. PRD §7 gates 2 to 4 have no recorded check: the dump and snapshots in two
    places, no remaining consumer of the V0 URLs, and both partners' word that
    they have stopped using V0. Record each one before any deletion.

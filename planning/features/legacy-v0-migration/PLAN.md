@@ -222,7 +222,8 @@ Exit: every ledger row is `migrated` or `not migrating`.
    Suspend the V0 web service and static site. Confirm from Render's own
    documentation, at that time, what suspension does to billing for the web
    service and for the database.
-3. Soak for an agreed period.
+3. Soak for at least six months: no removal is considered before 2027-06-10
+   (Ed, 2026-12-24).
 4. On Ed's explicit instruction per resource: delete the web service, the
    static site, the database (after a final export), the V0 custom-domain
    DNS record, and the V0 cloud bucket; revoke the Airtable tokens V0

@@ -43,5 +43,5 @@ snapshot live in `working/legacy-v0-migration/`, never here. Start with
 | 2 | Transform + mapping report for the pilot (no writes) | Complete; all 18 pilot decisions applied 2026-12-09 |
 | 3 | Load path built; pilot loaded into local dev and verified | Complete 2026-12-09 |
 | 4 | Pilot loaded into production and accepted | Complete 2026-12-09 |
-| 5 | Remaining projects, owner by owner | Exit met 2026-12-10: 24 migrated, 4 not migrating. Closeout open: merge #140, revoke the project-create tokens |
-| 6 | V0 suspended, soaked, then deleted | In progress: all three Render resources suspended 2026-12-10; soaking, nothing deleted |
+| 5 | Remaining projects, owner by owner | Exit met 2026-12-10: 24 migrated, 4 not migrating. #140 merged 2026-12-24. Closeout open: revoke the project-create tokens |
+| 6 | V0 suspended, soaked, then deleted | In progress: all three Render resources suspended 2026-12-10; nothing deleted, and no removal considered before 2027-06-10 |
