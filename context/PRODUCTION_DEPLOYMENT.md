@@ -318,9 +318,10 @@ Consequences worth planning around:
 ## Deployment Workflow
 
 Auto-deploy is off; the "Deploy Production" GitHub Actions workflow
-(`.github/workflows/deploy.yml`) is the only production deploy trigger. It is
-started by Ed — manual dispatch from `main`, or pushing a `v*` tag on the tip
-of `main` — never by an agent.
+(`.github/workflows/deploy.yml`) is the only production deploy trigger. Ed or an
+agent starts it by manual dispatch from `main`. Pushing a `v*` tag on the tip of
+`main` also starts it; only Ed does that. Agents follow "Agent Deploys" in
+`context/DEVELOPMENT_WORKFLOW.md`.
 
 Default workflow:
 

@@ -52,9 +52,14 @@ authorization.
   private locations. Catalog data remains all rights reserved until its separate license lands.
 - Outside contributions require the repository’s contribution agreement before merge. The CLA is
   still a draft pending counsel review; do not treat it as approved.
-- Production deploys are explicit and separate from merges. Render auto-deploy is off. Never
-  trigger the “Deploy Production” workflow, push a release tag, apply production datasets, or
-  perform a production operator action unless Ed explicitly requests that exact operation.
+- Production deploys are explicit and separate from merges. Render auto-deploy is off. Ed has
+  pre-authorized agents to run the “Deploy Production” workflow, set Render dashboard values, and
+  rebuild the PH-Navigator services without asking. Follow the runbook in
+  [`context/DEVELOPMENT_WORKFLOW.md`](context/DEVELOPMENT_WORKFLOW.md), then verify and report.
+  Stop and ask when something is ambiguous or broken.
+- That authorization covers nothing else. Never push a release tag, apply production datasets,
+  restore the production database, or perform any other production operator action unless Ed
+  explicitly requests that exact operation.
 - Do not modify the legacy V0 repository unless the user explicitly asks for V0 work. Nothing
   under `research/` is importable application code; rewrite useful precedent into the current
   backend or frontend boundaries.

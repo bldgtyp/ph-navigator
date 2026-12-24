@@ -15,7 +15,8 @@ PH-Navigator production deploys from the canonical GitHub repo
 **auto-deploy off**. Merging to `main` does NOT deploy. The production deploy
 event is the **"Deploy Production" GitHub Actions workflow**
 (`.github/workflows/deploy.yml`) — run it manually from `main`, or push a `v*`
-tag on the tip of `main`. Deploying is Ed's decision; agents never trigger it.
+tag on the tip of `main`. Ed has pre-authorized agents to run it manually; see
+"Agent Deploys" below. `v*` tags stay with Ed.
 
 ## Branch Policy
 
@@ -63,6 +64,23 @@ newer database schema. It then waits for the required CI checks on that commit
 to pass, hits both Render deploy hooks pinned to the exact commit (`&ref=`),
 polls `https://api.ph-nav.com/api/v1/version` until `git_sha` matches, and
 smoke-checks the public surfaces.
+
+### Agent Deploys
+
+An agent may deploy without asking when its merged work needs to be live. The
+deploy ships everything on `main`, not only that work, so:
+
+1. Compare the live `git_sha` (`https://api.ph-nav.com/api/v1/version`) with
+   `origin/main` and read what else would ship. Stop and ask Ed if any of it is
+   unclear, or if a database migration in it has not been reviewed.
+2. Confirm CI is green on the tip of `main`, then run
+   `gh workflow run deploy.yml --ref main`. Do not push a `v*` tag.
+3. When the run finishes, confirm the API and web `git_sha` match that commit
+   and `/api/v1/ready` is healthy. Report the commit and the result to Ed.
+
+If the run fails or production looks wrong, stop and report it.
+
+### Deploy Setup
 
 Setup it depends on (already provisioned; re-create if services are rebuilt):
 
@@ -179,12 +197,11 @@ edit*, not about skipping the branch policy above.
 
 - Do not end a task by pushing directly to `main` unless that was explicitly the
   goal.
-- Never trigger the Deploy Production workflow (no `v*` tags, no
-  `gh workflow run deploy.yml`) unless Ed explicitly asks. Merging to `main` is
-  safe; deploying is Ed's call.
+- Running Deploy Production is pre-authorized; follow "Agent Deploys" above.
+  Never push a `v*` tag unless Ed explicitly asks.
 - If the user asks to "proceed" on implementation, work on the current feature
   branch and keep docs/status current.
-- If the user asks for a production change, remind them that after the merge to
-  `main` they still need to run Deploy Production to ship it.
+- If the user asks for a production change, it is not done at the merge to
+  `main`. Run Deploy Production and verify it, or say that it is still to do.
 - Use `context/PRODUCTION_DEPLOYMENT.md` for current service IDs, URLs,
   Blueprint facts, DNS, R2, auth/cookie posture, and Render verification.
