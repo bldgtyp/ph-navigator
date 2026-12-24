@@ -285,40 +285,51 @@ key scheme.
 projects/{project_id}/assets/{asset_id}/file.{ext}          # the file
 projects/{project_id}/assets/{asset_id}/thumb.png           # generated thumbnail
 projects/_orphaned/{project_id}/{asset_id}/{name}           # GC-quarantined
-derived/{asset_id}/model_data.json.gz                       # extracted viewer artifact
+derived/{asset_id}/model_data.v2.json.gz                    # extracted viewer artifact
 ```
 
-#### Derived artifacts are immutably cached — extraction changes do not backfill
+#### Derived artifacts — an extraction change does not reach stored files by itself
 
 The 3D model viewer does not parse the HBJSON per request. `GET /model_data`
-streams a precomputed gzip artifact at `derived/{asset_id}/model_data.json.gz`
-(`features/model_viewer/model_data.py`, `_load_artifact`). Once
-`project_hbjson_files.extraction_status == 'success'`, that artifact is served
-**forever**, `Cache-Control: immutable`.
+streams a precomputed gzip artifact at `model_data_object_key(asset_id)`
+(`features/model_viewer/model_data.py`). While
+`project_hbjson_files.extraction_status == 'success'` and an object exists at
+that key, the stored bytes are served as they are.
 
 **Consequence:** changing `extraction.py` or the viewer schemas does *not*
-regenerate artifacts that already exist. New uploads get the new shape; every
-already-extracted model keeps the old one. So:
+regenerate stored artifacts. New uploads get the new shape; every
+already-extracted model keeps the old one. For each such change, decide:
 
-- Design the frontend to degrade gracefully when a newly-added field is absent
-  (fall back to an "unassigned" rendering rather than throwing).
-- The read path self-heals only when the row is **not** `'success'` **or** the
-  bytes are missing — never when the artifact is merely schema-stale.
+- **Old files may keep the old data** (for example, a newly added field). Make
+  the frontend degrade gracefully when the field is absent: fall back to an
+  "unassigned" rendering rather than throwing.
+- **Old files are wrong and must be rebuilt** (for example #146, which had
+  dropped systems). Raise the version in `_ARTIFACT_NAME` and move its old value
+  to `_PREVIOUS_ARTIFACT_NAME`. No migration or production SQL is needed: each
+  file is extracted again on its next read. That read takes as long as the
+  extraction. If the rebuild fails, the previous artifact is served, the row
+  stays `'success'`, and the next read tries again.
+
+Other rules on the read path:
+
+- It re-extracts when the row is `'pending'` or the object is missing.
 - A `'failed'` row is permanent only under the parser that failed it:
   `extraction_parser_version` records the parsing libraries and patch revision
   (`extraction.PARSER_VERSION`). After a library bump, older failures list as
   `'pending'` and the next read parses them again; no manual reset is needed.
+- Browsers keep a copy but recheck it by ETag on each page load
+  (`Cache-Control: private, no-cache`). Before #146 the header was `immutable`
+  for a year, so `fetchModelData` also asks for the recheck; keep that option,
+  as those copies are still in browsers.
 
-To force re-extraction (dev or prod), do either:
+To force one file to re-extract (dev or prod), do either:
 
 ```sql
 UPDATE project_hbjson_files SET extraction_status = 'pending' WHERE ...;
 ```
 
 or delete the derived object from R2/MinIO. `_extract_and_persist` regenerates
-and re-persists on the next read. Only extraction must run the new code — the
-served bytes come from the stored object, so no backend restart is needed for
-the content itself.
+and re-persists on the next read.
 
 ### 4.3 Asset kinds (`features/assets/registry.py`)
 

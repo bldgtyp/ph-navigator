@@ -62,6 +62,9 @@ A stored extraction failure is permanent only under the parser that produced it.
 After a parsing-library update (such as a new `honeybee-ph`) the file lists as
 pending and the next read parses it again.
 
+Ventilation and hot water systems are told apart by identifier, not by display
+name, so systems that share a name are all drawn.
+
 `m` toggles measure, `f` fits, `h` homes, digits pick a lens, `⌘/Ctrl-C`
 copies the selected element's identifier. `Esc` cascades: exit measure →
 clear selection → clear legend filter → collapse the sun-study bar. Viewer

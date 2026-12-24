@@ -56,7 +56,9 @@ export async function fetchModelData(
 ): Promise<CombinedModelData> {
   return fetchJson<CombinedModelData>(
     `/api/v1/projects/${projectId}/hbjson-files/${fileId}/model_data`,
-    { signal },
+    // The server can rebuild a file's model data. Browsers hold copies sent as
+    // `immutable` for a year (before issue 146), so ask them to recheck.
+    { signal, cache: "no-cache" },
   );
 }
 
