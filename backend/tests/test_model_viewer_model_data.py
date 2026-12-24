@@ -241,6 +241,7 @@ def test_conflicting_identifier_refusal_reaches_the_user_in_full(
     assert system["identifier"] in message
     assert "share the identifier" in message
     assert "differ in: ventilation_unit" in message
+    assert "give a separate installation its own new Ventilation System" in message  # the fix, at the end
 
     client = signed_in_client()
     project = create_project(client)
