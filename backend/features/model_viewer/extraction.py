@@ -413,7 +413,10 @@ def _spaces_from_model(model: Model, summary: LoadSummarySchema) -> list[SpaceSc
 
 
 def _ventilation_systems_from_model(model: Model, summary: LoadSummarySchema) -> list[PhVentilationSystemSchema]:
-    """Unique ventilation systems (deduped by display_name across rooms).
+    """Unique ventilation systems, one per identifier across rooms.
+
+    An identifier is one installation: the parse refuses two different systems
+    under one. A display name is not, as unnamed systems all share a default.
 
     `duct_type` is normalized from list membership (US-VIEW-7 crit. 7):
     real GH exports carry duct_type=1 on exhaust ducts too, and the
@@ -424,7 +427,7 @@ def _ventilation_systems_from_model(model: Model, summary: LoadSummarySchema) ->
     for room in model.rooms:
         system = room.properties.ph_hvac.ventilation_system
         if system is not None:
-            systems[system.display_name] = system
+            systems[system.identifier] = system
     dtos: list[PhVentilationSystemSchema] = []
     for system in systems.values():
         try:
@@ -443,12 +446,12 @@ def _ventilation_systems_from_model(model: Model, summary: LoadSummarySchema) ->
 
 
 def _hot_water_systems_from_model(model: Model, summary: LoadSummarySchema) -> list[PhHotWaterSystemSchema]:
-    """Unique hot-water systems (deduped by display_name across rooms)."""
+    """Unique hot-water systems, one per identifier across rooms (see ventilation)."""
     systems: dict[str, Any] = {}
     for room in model.rooms:
         system = room.properties.ph_hvac.hot_water_system
         if system is not None:
-            systems[system.display_name] = system
+            systems[system.identifier] = system
     dtos: list[PhHotWaterSystemSchema] = []
     for system in systems.values():
         try:

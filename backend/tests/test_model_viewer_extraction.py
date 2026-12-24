@@ -292,6 +292,46 @@ def test_ph_format_2_file_extracts_like_the_format_1_file(primary_data: Combined
     assert data.model_dump(mode="json", by_alias=True) == primary_data.model_dump(mode="json", by_alias=True)
 
 
+# ------------------- systems that share a display name ---------------------
+
+
+def _model_with_same_named_systems() -> Model:
+    """The primary model, its last room moved to a second installation of each kind.
+
+    Honeybee's `prefixed` gives the copy its own identifiers and keeps its
+    display name, as unnamed systems do. Saved and read back, as an upload is.
+    """
+    model = _load_primary_model()
+    hvac = model.rooms[-1].properties.ph_hvac
+    hvac.set_ventilation_system(hvac.ventilation_system.prefixed("second"))
+    hvac.set_hot_water_system(hvac.hot_water_system.prefixed("second"))
+    return parse_hb_model(model.to_dict())
+
+
+def test_ventilation_systems_with_one_display_name_all_reach_the_payload() -> None:
+    """Issue #146: the later system replaced the earlier one, so its ducts were
+    missing and its spaces named a ventilation unit that was not in the payload."""
+    data = extract_model_data(_model_with_same_named_systems())
+
+    systems = data.ventilation_systems
+    assert len({system.display_name for system in systems}) == 1
+    assert len(systems) == len({system.identifier for system in systems}) == 2
+    assert all(system.supply_ducting and system.exhaust_ducting for system in systems)
+    units = {system.ventilation_unit.identifier for system in systems if system.ventilation_unit}
+    assert len(units) == 2
+    assert {space.ventilation_unit_id for space in data.spaces} == units
+
+
+def test_hot_water_systems_with_one_display_name_all_reach_the_payload() -> None:
+    """Issue #146, for the hot water piping."""
+    data = extract_model_data(_model_with_same_named_systems())
+
+    systems = data.hot_water_systems
+    assert len({system.display_name for system in systems}) == 1
+    assert len(systems) == len({system.identifier for system in systems}) == 2
+    assert all(system.distribution_piping for system in systems)
+
+
 # ----------------------------- wire format ---------------------------------
 
 
