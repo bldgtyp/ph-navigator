@@ -21,11 +21,13 @@ from mcp.server.fastmcp.exceptions import ToolError
 import features.mcp.tools_model_viewer as mcp_tools
 from database import connection, transaction
 from features.assets.service import AssetService
+from features.model_viewer import model_data
 from features.model_viewer.extraction import PARSER_VERSION
 from features.model_viewer.model_data import model_data_object_key
 from main import app
 from tests.test_assets_service import NoopThumbnailer
 from tests.test_mcp import clean_mcp_tables
+from tests.test_model_viewer_extraction import _primary_hbjson_with_window_overhang
 from tests.test_model_viewer_files import (
     FakeR2Client,
     _files_url,
@@ -301,6 +303,30 @@ def test_storage_outage_is_transient_then_self_heals(
     monkeypatch.undo()
     healed = client.get(_model_data_url(project["id"], listed["id"]))
     assert healed.status_code == 200
+    assert client.get(_files_url(project["id"])).json()["items"][0]["extraction_status"] == "success"
+
+
+def test_file_left_pending_by_an_attached_shade_loads_on_next_read(
+    clean_document_tables: None, fake_r2: FakeR2Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #143: the old `ShadeSchema` raised a plain `ValidationError` on a
+    shade without `is_detached`, which left the row 'pending'. The next read
+    must parse it now."""
+    client = signed_in_client()
+    project = create_project(client)
+
+    def old_shade_schema(model: object) -> object:
+        raise ValueError("ShadeSchema.is_detached: field required")
+
+    monkeypatch.setattr(model_data, "extract_model_data", old_shade_schema)
+    body = json.dumps(_primary_hbjson_with_window_overhang()).encode()
+    linked = _linked_file(client, fake_r2, project["id"], body)
+    assert client.get(_files_url(project["id"])).json()["items"][0]["extraction_status"] == "pending"
+
+    monkeypatch.undo()
+    response = client.get(_model_data_url(project["id"], linked["id"]))
+    assert response.status_code == 200
+    assert [group["shades"][0]["is_detached"] for group in response.json()["shading_elements"]].count(False) == 1
     assert client.get(_files_url(project["id"])).json()["items"][0]["extraction_status"] == "success"
 
 

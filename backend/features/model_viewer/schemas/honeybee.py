@@ -71,7 +71,9 @@ class ShadeSchema(BaseModel):
     identifier: str
     user_data: dict[Any, Any] | None = None
     display_name: str
-    is_detached: bool
+    # Honeybee's Shade.to_dict() omits the key when false (overhangs, fins,
+    # reveals) and from_dict() reads a missing key as false; match it (#143).
+    is_detached: bool = False
     geometry: Face3DSchema
 
 
