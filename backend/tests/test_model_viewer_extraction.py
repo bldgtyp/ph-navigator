@@ -41,6 +41,9 @@ from features.model_viewer.schemas.honeybee_phhvac import PhHvacPipeElementSchem
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PRIMARY_FIXTURE = FIXTURES / "ph_nav_v2_example.hbjson"
+# The same model, saved by honeybee-ph 2.0.3 (PH format 2). PRIMARY_FIXTURE stays
+# as honeybee-ph 1.x wrote it: files in both formats have to load.
+PH_FORMAT_2_FIXTURE = FIXTURES / "ph_nav_v2_example_hbph2.hbjson"
 # Hillandale is a real, licensed multifamily project model — it is NOT committed
 # to this public repo. Keep it locally at the default path below, or point at it
 # via PHN_HILLANDALE_FIXTURE. The `hillandale` canary tests skip when it is
@@ -275,6 +278,20 @@ def test_primary_geometry_summary() -> None:
     assert summary.floor_area_m2 == pytest.approx(376.55, abs=0.5)
 
 
+def test_ph_format_2_file_extracts_like_the_format_1_file(primary_data: CombinedModelDataSchema) -> None:
+    """Issue #141: honeybee-ph 2.x moved the PH objects from the rooms to the
+    model. A file saved that way must give the viewer the same data."""
+    hbjson = json.loads(PH_FORMAT_2_FIXTURE.read_text())
+    for extension in ("ph", "ph_hvac"):
+        assert hbjson["properties"][extension]["format_version"] == 2
+    assert "bldg_segments" not in hbjson["properties"]["ph"]
+
+    data = extract_model_data(parse_hb_model(hbjson))
+
+    assert data.ventilation_systems and data.hot_water_systems
+    assert data.model_dump(mode="json", by_alias=True) == primary_data.model_dump(mode="json", by_alias=True)
+
+
 # ----------------------------- wire format ---------------------------------
 
 
@@ -416,15 +433,19 @@ def test_adiabatic_boundary_condition_on_wire_and_out_of_envelope() -> None:
 
 def test_recirc_piping_on_wire() -> None:
     """Neither fixture carries recirculation piping (flat list, no
-    trunk/branch/fixture nesting) — synthesize one segment per room."""
+    trunk/branch/fixture nesting) — synthesize one segment.
+
+    The rooms share one read-only system, so every room gets the same edited
+    copy. A copy per room would be different systems under one identifier.
+    """
     model = _load_primary_model()
+    system = model.rooms[0].properties.ph_hvac.hot_water_system.duplicate()
+    element = hwp.PhHvacPipeElement()
+    element.add_segment(hwp.PhHvacPipeSegment(LineSegment3D.from_end_points(Point3D(0, 0, 0), Point3D(2, 0, 0))))
+    system.add_recirc_piping(element)
+    shared = system.as_read_only()
     for room in model.rooms:
-        system = room.properties.ph_hvac.hot_water_system
-        if system is None:
-            continue
-        element = hwp.PhHvacPipeElement()
-        element.add_segment(hwp.PhHvacPipeSegment(LineSegment3D.from_end_points(Point3D(0, 0, 0), Point3D(2, 0, 0))))
-        system.add_recirc_piping(element)
+        room.properties.ph_hvac.set_hot_water_system(shared)
 
     data = extract_model_data(model)
     recirc = data.hot_water_systems[0].recirc_piping
