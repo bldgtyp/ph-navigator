@@ -62,13 +62,13 @@ test("switches model lenses, selects lens objects, and honors lens deep links", 
   await expect(page.getByLabel("Selected model element")).toContainText(/segments?/);
   const focusedSegmentId = pipeElement.segmentIds[1] ?? pipeSegmentId;
   const focusedRowIndex = pipeElement.segmentIds.indexOf(focusedSegmentId) + 1;
-  const focusedRow = page.getByRole("button", { name: new RegExp(`^${focusedRowIndex}\\s`) });
+  const focusedRow = page.getByRole("row", { name: new RegExp(`^${focusedRowIndex}\\s`) });
   await page.evaluate(
     (segmentId) => window.__phnModelViewer?.setHoverId(segmentId),
     focusedSegmentId,
   );
   await expect(focusedRow).toHaveClass(/is-hovered/);
-  await focusedRow.click();
+  await focusedRow.getByRole("button").click();
   await expect
     .poll(() => page.evaluate(() => window.__phnModelViewer?.focusedSegmentId ?? null))
     .toBe(focusedSegmentId);
@@ -82,7 +82,7 @@ test("switches model lenses, selects lens objects, and honors lens deep links", 
     .toBe("focused");
   await expect(page.getByLabel("Selected model element")).toContainText("Water Temp");
   await expect(page.locator(".model-dimension-label")).toHaveCount(pipeElement.segmentIds.length);
-  await expect(page.locator(".model-dimension-label").first()).toContainText(/m|'/);
+  await expect(page.locator(".model-dimension-label").first()).toContainText(/ (mm|in)$/);
   await orbitModelViewer(page);
   await expect
     .poll(() => page.evaluate(() => window.__phnModelViewer?.focusedSegmentId ?? null))

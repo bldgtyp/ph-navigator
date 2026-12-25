@@ -14,8 +14,10 @@ import {
   elementIdForSegmentId,
   isElevatedLineHighlightTier,
   isClickWithinDragTolerance,
+  lineRenderOrder,
   pointerPoint,
   resolveLineHighlightTier,
+  topDrawnLineFirst,
   type LineHighlightTier,
   type PointerPoint,
 } from "../lib/selection";
@@ -47,8 +49,6 @@ const BATCHED_MESH_LENSES = new Set<ModelViewerLens>([
   "floor-areas",
   "site-sun",
 ]);
-const DEFAULT_LINE_RENDER_ORDER = 0;
-const ELEVATED_LINE_RENDER_ORDER = 20;
 
 export function BuildingLens({
   model,
@@ -63,6 +63,7 @@ export function BuildingLens({
   const measureActive = useModelViewerStore((state) => state.measureActive);
   const selectionId = useModelViewerStore((state) => state.selectionId);
   useLineRaycastTolerance();
+  usePointerFollowsDrawOrder();
   useClearSelectionWhenHidden(model, lens, theme);
   // The real building shows on building + site-sun; other lenses get the faint
   // merged ghost for context.
@@ -71,9 +72,11 @@ export function BuildingLens({
   // Only the line lenses (ventilation/hot-water) take the per-object path (D-6).
   const lineObjects = useMemo(
     () =>
-      model.objects.filter(
-        (object): object is LineRenderable => object.kind === "line" && object.lens === lens,
-      ),
+      model.objects
+        .filter(
+          (object): object is LineRenderable => object.kind === "line" && object.lens === lens,
+        )
+        .map((object, index, lines) => ({ object, stackOrder: index / lines.length })),
     [model.objects, lens],
   );
   const interactive = !measureActive;
@@ -90,10 +93,11 @@ export function BuildingLens({
         <BatchedLens model={model} lens={lens} tokens={tokens} />
       ) : (
         <group name={`${lens}-lens`}>
-          {lineObjects.map((object) => (
+          {lineObjects.map(({ object, stackOrder }) => (
             <LineObject
               key={object.id}
               object={object}
+              stackOrder={stackOrder}
               tokens={tokens}
               interactive={interactive}
               hidden={isHiddenByFilter(object, lens, theme, legendFilter)}
@@ -156,11 +160,13 @@ function GhostBuildingContext({
 
 const LineObject = memo(function LineObject({
   object,
+  stackOrder,
   tokens,
   interactive,
   hidden,
 }: {
   object: LineRenderable;
+  stackOrder: number;
   tokens: ViewerTokens;
   interactive: boolean;
   hidden: boolean;
@@ -180,7 +186,7 @@ const LineObject = memo(function LineObject({
       points={object.points}
       color={hidden ? VIEWER_FILTER_DIM_LINE_COLOR : lineColor(object.lineStyle, tier, tokens)}
       lineWidth={lineWidth(object.lineStyle, live ? tier : "default")}
-      renderOrder={elevated ? ELEVATED_LINE_RENDER_ORDER : DEFAULT_LINE_RENDER_ORDER}
+      renderOrder={lineRenderOrder(live ? tier : "default", hidden, stackOrder)}
       depthTest={!elevated}
       depthWrite={!elevated}
       worldUnits
@@ -210,6 +216,14 @@ function useLineRaycastTolerance(): void {
     params.Line2 = { ...(params.Line2 ?? {}), threshold: 0.55 };
     params.Line = { ...(params.Line ?? {}), threshold: 0.55 };
   }, [raycaster]);
+}
+
+function usePointerFollowsDrawOrder(): void {
+  const setEvents = useThree((state) => state.setEvents);
+  useEffect(() => {
+    setEvents({ filter: topDrawnLineFirst });
+    return () => setEvents({ filter: undefined });
+  }, [setEvents]);
 }
 
 function lineColor(
