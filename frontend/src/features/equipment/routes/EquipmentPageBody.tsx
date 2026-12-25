@@ -1,4 +1,4 @@
-// @size-exception: docs/code-reviews/2026-05-25/frontend-code-review.md#21-srp--file-length-violations
+// @size-exception: planning/code-reviews/2026-05-25/frontend-code-review.md
 import { useMemo } from "react";
 import { useActiveEquipmentTabFromUrl } from "./useActiveEquipmentTabFromUrl";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";

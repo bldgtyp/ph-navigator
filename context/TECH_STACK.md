@@ -117,9 +117,6 @@ backend/
   alembic/        # migrations (there is no backend/db/ package)
 ```
 
-> **As-built note (2026-06-24).** The DB wiring lives at `backend/database.py`
-> (not `backend/db/connection.py`) and migrations live under `backend/alembic/`.
-
 Repository functions should accept primitive IDs / typed request objects and return Pydantic models or simple scalars. SQL must be parameterized. No f-string SQL with user input.
 
 Example style:

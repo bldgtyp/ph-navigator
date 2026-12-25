@@ -1,4 +1,4 @@
-// @size-exception: docs/plans/2026-05-25/plan-23-frontend-refactor-phased.md#phase-8--ci-guards-execute-8th--last
+// @size-exception: planning/archive/dated/2026-05-25/plan-23-frontend-refactor-phased.md
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";

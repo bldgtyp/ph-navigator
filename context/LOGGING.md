@@ -263,49 +263,11 @@ sentences as messages — they do not aggregate.
 
 ## Frontend Stack
 
-Browser logging is intentionally minimal. The frontend is a static
-site and the user-facing error path already includes a `request_id` to
-correlate against the backend logs.
-
-`frontend/src/shared/lib/logger.ts` exposes a tiny namespaced wrapper
-over `console.*`:
-
-```ts
-const enabled =
-  import.meta.env.DEV ||
-  (typeof localStorage !== "undefined" &&
-    localStorage.getItem("phn:debug") === "1");
-
-export const log = {
-  debug: (...args: unknown[]) => enabled && console.debug("[phn]", ...args),
-  info:  (...args: unknown[]) => enabled && console.info("[phn]", ...args),
-  warn:  (...args: unknown[]) => console.warn("[phn]", ...args),
-  error: (...args: unknown[]) => console.error("[phn]", ...args),
-};
-```
-
-- DEBUG/INFO are tree-shaken/no-op in production builds; `phn:debug`
-  in `localStorage` re-enables them in deployed staging for live
-  debugging.
-- WARN/ERROR always fire — they are the breadcrumb trail an end user
-  can screenshot and send.
-
-`frontend/src/shared/api/client.ts` (the `fetchJson` wrapper) logs a
-`warn` on every `!response.ok` carrying `{ status, path, request_id,
-error_code }`. Paired with the backend `http.request` access line on
-the same `request_id`, the browser and server tell the same story.
-
-A top-level React error boundary (added with the rollout) renders a
-fallback that shows the user the active `request_id` (when known) so
-they can paste it into a bug report. There is no in-browser log buffer
-and no automatic upload.
-
-**Sentry browser SDK** is a deliberate future-only choice. It is
-appropriate once the user base grows beyond direct contact, but adding
-it now would create work without yet creating value. The architecture
-leaves the door open: a Sentry init in `app/providers.tsx` will
-intercept the same `console.error` and uncaught-exception paths that
-already exist.
+The browser has no logger, log buffer or upload, by choice: the site is static, and the
+`request_id` on every failed request already leads to the backend log lines. `fetchJson`
+(`frontend/src/shared/api/client.ts`) throws an `ApiRequestError` that carries it. There is no
+app-wide React error boundary; only the DataTable has one. Consider Sentry once users are beyond
+direct contact.
 
 ## Database
 

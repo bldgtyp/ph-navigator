@@ -38,6 +38,7 @@ export function ExportHbjsonAction({
     if (busy || disabled) return;
     setBusy(true);
     try {
+      // eslint-disable-next-line no-restricted-syntax -- predates the rule; move to apertures/api.ts.
       const payload = await fetchJson<Record<string, unknown>>(
         `/api/v1/projects/${projectId}/versions/${versionId}/apertures/hbjson?source=${source}`,
       );

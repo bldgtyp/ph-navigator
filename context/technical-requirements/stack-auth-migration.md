@@ -227,7 +227,7 @@ The first auth slice implemented the server-side editor session
 boundary and empty-dashboard guard with these concrete names and
 settings:
 
-- Migration: `backend/alembic/versions/20260512_0002_auth_sessions.py`.
+- Migration: `backend/alembic/versions/20260624_0001_baseline.py` (squashed baseline).
 - Tables: `users`, `sessions`, `user_action_log`.
 - DB helpers: `CREATE EXTENSION IF NOT EXISTS pgcrypto`,
   `uq_users_email_lower`, and partial unique index

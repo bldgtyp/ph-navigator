@@ -1,4 +1,4 @@
-// @size-exception: docs/code-reviews/2026-05-25/frontend-code-review.md#21-srp--file-length-violations
+// @size-exception: planning/code-reviews/2026-05-25/frontend-code-review.md
 // DataTable.css is loaded globally via the App.css @import manifest (shared/ui
 // stylesheets are @import'd once there; see src/styles/README.md).
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";

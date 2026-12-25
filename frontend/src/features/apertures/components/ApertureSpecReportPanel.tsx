@@ -1,4 +1,4 @@
-// @size-exception: planning/features/apertures-glazings-frames-reports/phases/phase-02-wire-and-retire-modal.md
+// @size-exception: planning/archive/dated/2026-06-24/apertures-glazings-frames-reports/phases/phase-02-wire-and-retire-modal.md
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowDownAZ, ArrowUpAZ, Group, X } from "lucide-react";
 import {

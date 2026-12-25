@@ -17,6 +17,7 @@ export function confirmDraftExport(
   action: string,
 ): boolean {
   if (current.source === "draft" && current.draft_etag) {
+    // eslint-disable-next-line no-alert -- predates the modal contract; replace with ModalDialog.
     return window.confirm(
       `${action} reads the last committed version, not your current draft. Save Version or Save As first if the draft should be included. Continue with the saved version?`,
     );

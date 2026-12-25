@@ -32,8 +32,7 @@ Or from the repo root: `make backend`, `make typecheck`, `make test-backend`.
 Non-CRUD actions use the slash-verb style:
 `POST /resource/{id}/verb-phrase` (e.g. `POST /projects/{project_id}/delete`,
 `POST /projects/bulk-delete`, `POST /assets/{asset_id}/complete-upload`).
-Do not use the Google `:verb` style — every route under `features/` was
-unified on slash-verb in the 2026-06-09 hygiene pass.
+`check_backend_boundaries` rejects the `:verb` style; two older routes keep it.
 
 See `context/ENVIRONMENT.md` for the local env contract,
 `context/PRODUCTION_DEPLOYMENT.md` for Render production, and

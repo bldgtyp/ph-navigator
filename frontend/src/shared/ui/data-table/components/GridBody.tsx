@@ -1,4 +1,4 @@
-// @size-exception: planning/features/row-context-menu/PRD.md
+// @size-exception: planning/archive/dated/2026-06-04/row-context-menu/PRD.md
 import { flexRender, type Table } from "@tanstack/react-table";
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { AlertTriangle } from "lucide-react";

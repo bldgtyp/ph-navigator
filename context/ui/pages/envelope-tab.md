@@ -232,7 +232,7 @@ V1 reference screenshot supplied 2026-05-10. Adjusted in V2 to:
 
 Both downloads target the **saved version**, not the draft; if an unsaved draft
 exists they first warn ("…reads the last committed version…"). Read-only
-viewers can still export. See `planning/features/phpp-uvalue-export/`.
+viewers can still export. See `planning/archive/dated/2026-06-24/phpp-uvalue-export/`.
 
 **Layer rendering (US-ENV-4 / US-ENV-5):**
 

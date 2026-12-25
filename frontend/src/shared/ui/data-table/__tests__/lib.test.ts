@@ -1,4 +1,4 @@
-// @size-exception: planning/features/data-table-ui/phases/phase-01-numeric-alignment-and-precision.md
+// @size-exception: planning/archive/dated/2026-06-25/data-table-ui/phases/phase-01-numeric-alignment-and-precision.md
 import { describe, expect, test } from "vitest";
 import { applyFilters, defaultOperatorForField } from "../lib/filter/apply";
 import {

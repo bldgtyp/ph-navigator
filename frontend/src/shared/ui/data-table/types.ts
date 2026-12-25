@@ -1,4 +1,4 @@
-// @size-exception: planning/features/row-context-menu/PRD.md
+// @size-exception: planning/archive/dated/2026-06-04/row-context-menu/PRD.md
 import type { ReactNode } from "react";
 import type { NumberUnitsConfig } from "../../../lib/units";
 import type { AggregationKind } from "./fields/aggregations";

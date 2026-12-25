@@ -76,7 +76,8 @@ def current_token(ctx: Context, allow_env_token: bool = False) -> McpTokenRecord
             raise_mcp_error("invalid_token", "MCP token is revoked, expired, or unknown.", "reauthenticate", ctx)
         return token
 
-    plaintext = os.getenv("PHN_MCP_TOKEN") if allow_env_token else None
+    # The stdio transport receives its credential from the MCP client's env, not from app settings.
+    plaintext = os.getenv("PHN_MCP_TOKEN") if allow_env_token else None  # noqa: TID251
     if plaintext:
         token = authenticate_plaintext_token(plaintext)
         if token is not None:

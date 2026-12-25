@@ -267,4 +267,4 @@ review and per-literal visual verification — tokenizing the remaining
 `rgb()/rgba()/hsl()` literals, extending `check:hex` to those forms + `.ts`
 files (with sanctioned-palette exemptions), tightening the spacing/type scales,
 and folding the last literal radii. See
-`planning/features/css-token-guard-sweep/`.
+`planning/archive/dated/2026-06-14/css-token-guard-sweep/`.

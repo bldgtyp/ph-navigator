@@ -1,4 +1,4 @@
-// @size-exception: docs/plans/2026-05-25/plan-23-frontend-refactor-phased.md#phase-8--ci-guards-execute-8th--last
+// @size-exception: planning/archive/dated/2026-05-25/plan-23-frontend-refactor-phased.md
 import { describe, expect, test, vi } from "vitest";
 import { planEmptyRows } from "../../shared/ui/data-table/lib/rows/defaults";
 import { makeBuildEmptyRoomRow } from "./lib/buildEmptyRoomRow";

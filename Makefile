@@ -2,12 +2,12 @@
 # All recipes are runnable standalone; this file is the discoverability
 # layer for new contributors and LLM agents. Every recipe is
 # `cd <subdir> && uv run …` or `cd <subdir> && pnpm …` so it never assumes
-# the caller's working directory. See context/environment-setup.md §6.
+# the caller's working directory. See context/ENVIRONMENT.md.
 
 .PHONY: help setup sync dev backend frontend agent-browser-ready agent-browser-check agent-shot agent-browser-cleanup typography-eval db db-up db-down db-wait db-reset db-reset-dev \
         object-store-up object-store-init object-store-down datasets-status datasets-apply datasets-publish-local \
         db-create-test db-migrate-test \
-        migrate makemigration test test-backend test-frontend coverage typecheck \
+        migrate makemigration test test-backend test-frontend coverage typecheck check-static static-ruff static-architecture static-ty static-prettier static-eslint static-guards static-tsc \
         lint check ci ci-backend ci-frontend check-backend check-frontend frontend-dev-check build-frontend format format-check \
         backup-drill-local smoke seed-dev-user seed-agent-user seed-agent-browser seed-agent-mcp smoke-mcp-local seed-perf-stress seed-climate-bundle seed-dev-data seed-materials seed-glazing seed-frames seed-hbjson db-seed e2e e2e-perf e2e-report clean
 
@@ -218,6 +218,7 @@ ci-backend: db-wait db-create-test ## Run the backend GitHub Actions job locally
 	cd backend && uv run ruff format --check .
 	cd backend && uv run ruff check .
 	cd backend && uv run python -m scripts.check_backend_boundaries
+	cd backend && uv run python -m scripts.check_agent_docs
 	cd backend && uv run ty check
 	cd backend && DATABASE_URL="$(TEST_DATABASE_URL)" uv run alembic upgrade head
 	cd backend && DATABASE_URL="$(TEST_DATABASE_URL)" uv run pytest -n $(PYTEST_WORKERS)
@@ -241,6 +242,33 @@ e2e-perf: ## Run opt-in frontend perf matrix (set PERF_PROJECT_ID; frontend/back
 
 e2e-report: ## Open the last Playwright HTML report
 	cd frontend && pnpm exec playwright show-report
+
+STATIC_CHECKS = static-ruff static-architecture static-ty static-prettier static-eslint static-guards static-tsc
+
+check-static: ## Every lint, type, architecture and docs check, in parallel; no DB, no tests
+	@$(MAKE) --no-print-directory -j4 -k $(STATIC_CHECKS)
+
+static-ruff:
+	@cd backend && uv run ruff format --check . && uv run ruff check .
+
+static-architecture:
+	@cd backend && uv run python -m scripts.check_backend_boundaries
+	@cd backend && uv run python -m scripts.check_agent_docs
+
+static-ty:
+	@cd backend && uv run ty check
+
+static-prettier:
+	@cd frontend && pnpm --silent run format:check --cache
+
+static-eslint:
+	@cd frontend && pnpm exec eslint --quiet --cache --cache-location node_modules/.cache/eslint/ .
+
+static-guards:
+	@cd frontend && pnpm --silent run check:all
+
+static-tsc:
+	@cd frontend && pnpm exec tsc -b
 
 lint: ## Run linters (ruff + eslint)
 	cd backend && uv run ruff check .

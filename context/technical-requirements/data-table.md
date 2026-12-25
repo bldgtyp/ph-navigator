@@ -14,11 +14,6 @@ This is the implementation contract for the shared table primitive used
 by catalog manager pages, project data tables, bookshelf pickers, and
 future grid-style surfaces.
 
-The older top-level `context/DATA_TABLE.md` was removed from active
-context because it was mostly a consolidated catalog-POC record. Keep
-the POC artifacts under `research/` for archaeology; use this file for
-current implementation decisions.
-
 ## Ownership Split
 
 - Product scope and startup-level direction: `context/PRD.md`.
