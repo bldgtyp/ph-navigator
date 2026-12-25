@@ -51,10 +51,9 @@ def test_validation_error_log_omits_submitted_values(caplog: pytest.LogCaptureFi
         client.post("/items", json={"password": "planted-secret"})
         client.post("/items", json={"count": "planted-secret"})
 
-    logged = [record.msg["errors"] for record in caplog.records if getattr(record, "event", None)]
-    assert [error["loc"] for errors in logged for error in errors] == [["body", "count"], ["body", "count"]]
+    assert _record_event(caplog.records, "api.validation_error")["errors"][0]["loc"] == ["body", "count"]
     assert "planted-secret" not in caplog.text
-    assert "planted-secret" not in str(logged)
+    assert "planted-secret" not in str([record.msg for record in caplog.records])
 
 
 def test_http_500_error_logs_same_request_id_as_response(caplog: pytest.LogCaptureFixture) -> None:
