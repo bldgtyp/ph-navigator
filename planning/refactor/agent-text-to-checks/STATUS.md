@@ -1,7 +1,7 @@
 ---
 DATE: 2026-12-24
 TIME: 22:35 EST
-STATUS: In progress
+STATUS: In review
 AUTHOR: Claude with Ed May
 SCOPE: Replace agent-facing prose with checks; measure what text is still needed.
 RELATED: context/CODING_STANDARDS.md, AGENTS.md
@@ -11,7 +11,7 @@ ISSUE: https://github.com/bldgtyp/ph-navigator/issues/155
 # STATUS: Agent text to checks
 
 Checks, shortened docs and the false-claim fixes are on branch `refactor/agent-text-to-checks`.
-The experiment, its results and its limits are in [`RESULTS.md`](RESULTS.md).
+The experiment is finished; results and limits are in [`RESULTS.md`](RESULTS.md).
 
 ## Left for a decision
 
