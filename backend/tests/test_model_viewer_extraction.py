@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import tracemalloc
 from collections import Counter
 from pathlib import Path
 from typing import Any, TypedDict, cast
@@ -34,6 +35,7 @@ from ladybug_geometry.geometry3d.pointvector import Point3D
 from features.model_viewer.extraction import (
     ModelParseError,
     _concatenate_meshes,
+    _join_mesh_faces,
     extract_geometry_summary,
     extract_model_data,
     parse_hb_model,
@@ -296,6 +298,23 @@ def test_shade_mesh_joins_the_shades_of_the_same_name(primary_data: CombinedMode
     assert joined.geometry.mesh.vertices[:offset] == shade.geometry.mesh.vertices
     added = [[offset + index for index in face] for face in ([0, 1, 2], [0, 2, 3], [1, 4, 2])]
     assert joined.geometry.mesh.faces == shade.geometry.mesh.faces + added
+
+
+def test_joining_shades_stores_only_the_cells_that_hold_a_vertex() -> None:
+    """Issue #159: looking around each vertex must not store the empty cells it finds."""
+    count = 1000
+    triangles = [(Point3D(i, 0), Point3D(i, 1), Point3D(i, 2, 1)) for i in range(count)]
+    _join_mesh_faces(triangles[:1])
+
+    tracemalloc.start()
+    try:
+        joined = _join_mesh_faces(triangles)
+        _, peak_bytes = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert len(joined.vertices) == 3 * count
+    assert peak_bytes / len(joined.vertices) < 2000
 
 
 def test_primary_ventilation_duct_type_normalized(primary_data: CombinedModelDataSchema) -> None:
