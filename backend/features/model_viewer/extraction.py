@@ -551,7 +551,8 @@ def _join_mesh_faces(mesh_faces: Iterable[tuple[Point3D, ...]]) -> Mesh3D:
     semantics for points that round across a bucket edge.
     """
     vertices: list[Point3D] = []
-    buckets: dict[tuple[int, int, int], list[int]] = defaultdict(list)
+    # A plain dict: a defaultdict would store every empty cell the search looks at (#159).
+    buckets: dict[tuple[int, int, int], list[int]] = {}
     faces: list[tuple[int, ...]] = []
 
     def bucket_key(point: Point3D) -> tuple[int, int, int]:
@@ -566,11 +567,11 @@ def _join_mesh_faces(mesh_faces: Iterable[tuple[Point3D, ...]]) -> Mesh3D:
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
                 for dz in (-1, 0, 1):
-                    for index in buckets[(key[0] + dx, key[1] + dy, key[2] + dz)]:
+                    for index in buckets.get((key[0] + dx, key[1] + dy, key[2] + dz), ()):
                         if point.is_equivalent(vertices[index], _SHADE_MERGE_TOLERANCE):
                             return index
         vertices.append(point)
-        buckets[key].append(len(vertices) - 1)
+        buckets.setdefault(key, []).append(len(vertices) - 1)
         return len(vertices) - 1
 
     for mesh_face in mesh_faces:
