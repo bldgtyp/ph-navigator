@@ -2,9 +2,10 @@
 
 The asset tools funnel through the same ``AssetService`` the browser
 uses. These tests verify the MCP wiring: read tools require
-``asset:read``, write tools require ``asset:write``, insufficient scopes
-raise ``mcp_scope_insufficient``, and ``bulk_attach`` / ``bulk_detach``
-report per-item partial failures rather than aborting the batch.
+``asset:read``, ``bulk_attach`` / ``bulk_detach`` require ``project:write``
+and ``asset:write`` because they edit the draft, insufficient scopes raise
+``mcp_scope_insufficient``, and the bulk tools report per-item partial
+failures rather than aborting the batch.
 """
 
 from __future__ import annotations
@@ -159,18 +160,27 @@ def test_read_tools_reject_token_without_asset_read(clean_mcp_tables: None, monk
         tool_start_bulk_download(project_id, CTX, allow_env_token=True)
 
 
-def test_write_tools_reject_token_without_asset_write(clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("scopes", "missing"),
+    [
+        (["project:read", "asset:read"], "project:write"),
+        (["project:read", "project:write", "asset:read"], "asset:write"),
+        (["project:read", "asset:read", "asset:write"], "project:write"),
+    ],
+)
+def test_bulk_attach_and_detach_require_both_write_scopes(
+    scopes: list[str], missing: str, clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = signed_in_client()
     project = create_project(client)
     project_id = cast(str, project["id"])
     version_id = cast(str, project["active_version_id"])
-    # asset:read is not enough for write tools.
-    _issue_token(client, project_id, monkeypatch, ["project:read", "asset:read"])
+    _issue_token(client, project_id, monkeypatch, scopes)
 
-    with pytest.raises(ToolError, match="mcp_scope_insufficient"):
-        tool_bulk_attach(project_id, version_id, [], CTX, allow_env_token=True)
-    with pytest.raises(ToolError, match="mcp_scope_insufficient"):
-        tool_bulk_detach(project_id, version_id, [], CTX, allow_env_token=True)
+    for tool in (tool_bulk_attach, tool_bulk_detach):
+        with pytest.raises(ToolError, match=f"requires scope '{missing}'") as excinfo:
+            tool(project_id, version_id, [], CTX, allow_env_token=True)
+        assert "mcp_scope_insufficient" in str(excinfo.value)
 
 
 def test_list_assets_allows_asset_read(clean_mcp_tables: None, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -11,16 +11,18 @@ ISSUE: https://github.com/bldgtyp/ph-navigator/issues/155
 # STATUS: Agent text to checks
 
 Merged in [PR #156](https://github.com/bldgtyp/ph-navigator/pull/156). Archive this packet once the
-decisions below are made.
+decision below is made.
 The experiment is finished; results and limits are in [`RESULTS.md`](RESULTS.md).
 
 ## Left for a decision
 
-- **MCP scopes.** `bulk_attach` and `bulk_detach` check only `asset:write`
-  (`backend/features/mcp/tools_assets.py`); `context/mcp.md` also requires `project:write`.
 - **Asset audit log.** `context/technical-requirements/attachments.md` requires one; nothing in
   `backend/features/assets` writes it.
-- **Vendored `render-*` skills.** Their descriptions are the largest single block of startup text.
+
+## Decided by Ed, 2026-12-25
+
+- `bulk_attach` and `bulk_detach` now require `project:write` as well as `asset:write`.
+- The vendored `render-*` skills and `skills-lock.json` are removed.
 
 ## Follow-ups
 

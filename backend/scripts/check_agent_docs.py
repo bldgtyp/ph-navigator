@@ -2,7 +2,7 @@
 
 A dead path or make target sends an agent searching, and text in an always-loaded file is paid for
 in every session. Neither shows up in review, so both are checked here. Archives, planning packets
-and vendored skills are history or someone else's text and are not scanned.
+and research notes are history and are not scanned.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-UNSCANNED = re.compile(r"^(planning/(?!\.instructions|STATUS)|research/|\.(agents|claude)/skills/render-)")
+UNSCANNED = re.compile(r"^(planning/(?!\.instructions|STATUS)|research/)")
 
 # Bytes. Raise one only with evidence that the added text changes what an agent does.
 SIZE_BUDGETS = {

@@ -911,9 +911,8 @@ Rules:
   are referenced by public project surfaces. They cannot create, rename,
   attach, detach, or delete assets.
 - MCP tokens require `asset:read` to resolve signed download URLs and
-  `asset:write` to attach / detach already-uploaded assets through draft
-  operations. Browser/REST currently owns direct upload intent and
-  complete-upload routes.
+  `asset:write` to upload them. `bulk_attach` and `bulk_detach` edit the
+  draft, so they require both `project:write` and `asset:write`.
 - Content-hash dedup is advisory in MVP: if an uploaded file's
   `(project_id, asset_kind, content_hash_sha256)` already exists, the
   API returns the existing asset plus a `duplicate_of` warning instead
