@@ -27,6 +27,8 @@ from typing import Any
 import structlog
 from honeybee.boundarycondition import Ground, Outdoors
 from honeybee.model import Model
+from honeybee.shade import Shade
+from honeybee.shademesh import ShadeMesh
 from ladybug_geometry.geometry3d.mesh import Mesh3D
 from ladybug_geometry.geometry3d.pointvector import Point3D
 from pydantic import ValidationError
@@ -35,6 +37,7 @@ from features.model_viewer.schemas.combined import CombinedModelDataSchema, Load
 from features.model_viewer.schemas.honeybee import (
     AperturePhPropertiesSchema,
     FaceSchema,
+    ShadeGeometrySchema,
     ShadeGroupSchema,
     ShadeSchema,
 )
@@ -464,27 +467,66 @@ def _hot_water_systems_from_model(model: Model, summary: LoadSummarySchema) -> l
 
 
 def _shade_groups_from_model(model: Model) -> list[ShadeGroupSchema]:
-    """Shades grouped by display_name, each group joined into ONE mesh.
+    """Shades and ShadeMeshes grouped by display_name, each group joined into ONE mesh.
 
     Server-side merging means one draw call per group on the frontend
     regardless of how many source shades the group held (US-VIEW-7
     crit. 5). The join is tolerance-aware so co-located vertices from
-    different source shades collapse to a single vertex.
+    different source shades collapse to a single vertex. The first Shade
+    speaks for its group; a ShadeMesh does so only when there is no Shade.
     """
-    groups: dict[str, list[Any]] = defaultdict(list)
+    groups: dict[str, tuple[list[Shade], list[ShadeMesh]]] = defaultdict(lambda: ([], []))
     for shade in model.shades:
-        groups[shade.display_name].append(shade)
+        groups[shade.display_name][0].append(shade)
+    for shade_mesh in model.shade_meshes:
+        groups[shade_mesh.display_name][1].append(shade_mesh)
 
     group_dtos: list[ShadeGroupSchema] = []
-    for shade_group in groups.values():
-        shade_dto = ShadeSchema(**shade_group[0].to_dict())
-        face_vertices = (
-            vertices for shade in shade_group for vertices in shade.geometry.triangulated_mesh3d.face_vertices
-        )
-        merged = _join_mesh_faces(face_vertices)
-        shade_dto.geometry.mesh = Mesh3DSchema(**merged.to_dict())
+    for shades, shade_meshes in groups.values():
+        meshes = [shade_mesh.geometry for shade_mesh in shade_meshes]
+        if shades:
+            shade_dto = ShadeSchema(**shades[0].to_dict())
+            meshes.insert(
+                0,
+                _join_mesh_faces(
+                    vertices for shade in shades for vertices in shade.geometry.triangulated_mesh3d.face_vertices
+                ),
+            )
+        else:
+            shade_dto = _shade_dto_from_mesh(shade_meshes[0])
+        shade_dto.geometry.mesh = _concatenate_meshes(meshes)
         group_dtos.append(ShadeGroupSchema(shades=[shade_dto]))
     return group_dtos
+
+
+def _shade_dto_from_mesh(shade_mesh: ShadeMesh) -> ShadeSchema:
+    return ShadeSchema(
+        type="ShadeMesh",
+        identifier=shade_mesh.identifier,
+        user_data=shade_mesh.user_data,
+        display_name=shade_mesh.display_name,
+        is_detached=shade_mesh.is_detached,
+        geometry=ShadeGeometrySchema(),
+    )
+
+
+def _concatenate_meshes(meshes: Iterable[Mesh3D]) -> Mesh3DSchema:
+    """Put meshes in one vertex list, with every quad split into two triangles.
+
+    A ShadeMesh already shares its vertices, so it skips the per-vertex
+    lookup in `_join_mesh_faces`, which is costly for large tree meshes.
+    """
+    vertices: list[list[float]] = []
+    faces: list[list[int]] = []
+    for mesh in meshes:
+        offset = len(vertices)
+        vertices.extend([point.x, point.y, point.z] for point in mesh.vertices)
+        for first, *others in mesh.faces:
+            faces.extend(
+                [offset + first, offset + second, offset + third]
+                for second, third in zip(others, others[1:], strict=False)
+            )
+    return Mesh3DSchema(vertices=vertices, faces=faces)
 
 
 def _join_mesh_faces(mesh_faces: Iterable[tuple[Point3D, ...]]) -> Mesh3D:

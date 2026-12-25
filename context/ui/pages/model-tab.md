@@ -84,6 +84,10 @@ When the `site-sun` lens is active and the project has a location, a
 `SunStudyBar` scrubber appears; without a location, an inline hint prompts the
 user to set the project location (Climate tab, §2.8b).
 
+Context shading shows in this lens whether the HBJSON stores it as `Shade` or
+`ShadeMesh` objects. Everything that shares a `display_name` is one shade group,
+so a Shade and a ShadeMesh with the same name count once in the load summary.
+
 ## Access
 
 `project.access_mode === "editor"` enables upload/delete; viewers get

@@ -16,17 +16,19 @@ import json
 import os
 from collections import Counter
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 import pytest
 from honeybee.facetype import face_types
 from honeybee.model import Model
+from honeybee.shademesh import ShadeMesh
 
 # Adiabatic's real home — honeybee_energy injects it into
 # honeybee.boundarycondition at import time, invisible to static analysis.
 from honeybee_energy.boundarycondition import Adiabatic
 from honeybee_phhvac import hot_water_piping as hwp
 from ladybug_geometry.geometry3d.line import LineSegment3D
+from ladybug_geometry.geometry3d.mesh import Mesh3D
 from ladybug_geometry.geometry3d.pointvector import Point3D
 
 from features.model_viewer.extraction import (
@@ -231,6 +233,47 @@ def test_window_overhang_loads_as_attached_shade_group(primary_data: CombinedMod
 
     wire = data.model_dump(mode="json", by_alias=True)
     assert [group["shades"][0]["is_detached"] for group in wire["shading_elements"]].count(False) == 1
+
+
+def _primary_hbjson_with_shade_meshes(*display_names: str, units: str = "Meters") -> dict[str, Any]:
+    """The primary fixture plus one ShadeMesh per name, each one quad and one triangle."""
+    model = _load_primary_model()
+    for index, display_name in enumerate(display_names):
+        corners = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 1)]
+        vertices = tuple(Point3D(x + 10 * index, y, z) for x, y, z in corners)
+        shade_mesh = ShadeMesh(f"mesh_{index}", Mesh3D(vertices, ((0, 1, 2, 3), (1, 4, 2))))
+        shade_mesh.display_name = display_name
+        model.add_shade_mesh(shade_mesh)
+    model.convert_to_units(units)
+    return cast(dict[str, Any], json.loads(json.dumps(model.to_dict())))
+
+
+def test_shade_meshes_load_as_one_triangulated_group_per_name(primary_data: CombinedModelDataSchema) -> None:
+    """Issue #142: context shading stored as a ShadeMesh is shown, quads and triangles both."""
+    data = extract_model_data(parse_hb_model(_primary_hbjson_with_shade_meshes("Trees", "Trees", units="Feet")))
+
+    assert data.load_summary.shade_groups_extracted == primary_data.load_summary.shade_groups_extracted + 1
+    (trees,) = [group.shades[0] for group in data.shading_elements if group.shades[0].display_name == "Trees"]
+    assert (trees.type, trees.is_detached) == ("ShadeMesh", True)
+    assert trees.geometry.mesh is not None
+    assert trees.geometry.mesh.faces == [[0, 1, 2], [0, 2, 3], [1, 4, 2], [5, 6, 7], [5, 7, 8], [6, 9, 7]]
+    assert trees.geometry.mesh.vertices[4] == pytest.approx([2, 0, 1])
+    assert trees.geometry.mesh.vertices[9] == pytest.approx([12, 0, 1])
+
+
+def test_shade_mesh_joins_the_shades_of_the_same_name(primary_data: CombinedModelDataSchema) -> None:
+    shade = primary_data.shading_elements[0].shades[0]
+    data = extract_model_data(parse_hb_model(_primary_hbjson_with_shade_meshes(shade.display_name)))
+
+    assert data.shading_elements[1:] == primary_data.shading_elements[1:]
+    joined = data.shading_elements[0].shades[0]
+    assert joined.model_copy(update={"geometry": None}) == shade.model_copy(update={"geometry": None})
+    assert joined.geometry.boundary == shade.geometry.boundary
+    assert joined.geometry.mesh is not None and shade.geometry.mesh is not None
+    offset = len(shade.geometry.mesh.vertices)
+    assert joined.geometry.mesh.vertices[:offset] == shade.geometry.mesh.vertices
+    added = [[offset + index for index in face] for face in ([0, 1, 2], [0, 2, 3], [1, 4, 2])]
+    assert joined.geometry.mesh.faces == shade.geometry.mesh.faces + added
 
 
 def test_primary_ventilation_duct_type_normalized(primary_data: CombinedModelDataSchema) -> None:

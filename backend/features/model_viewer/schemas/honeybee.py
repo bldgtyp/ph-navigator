@@ -10,7 +10,7 @@ from features.model_viewer.schemas.honeybee_energy import (
     ApertureEnergyPropertiesSchema,
     FaceEnergyPropertiesSchema,
 )
-from features.model_viewer.schemas.ladybug_geometry import Face3DSchema
+from features.model_viewer.schemas.ladybug_geometry import Face3DSchema, Mesh3DSchema, PlaneSchema
 
 
 class BoundaryConditionSchema(BaseModel):
@@ -63,8 +63,17 @@ class FaceSchema(BaseModel):
     properties: FacePropertiesSchema
 
 
+class ShadeGeometrySchema(BaseModel):
+    """`Face3DSchema` for shades: a ShadeMesh has no single boundary or plane."""
+
+    boundary: list[list[float]] | None = None
+    plane: PlaneSchema | None = None
+    mesh: Mesh3DSchema | None = None
+    area: float | None = None
+
+
 class ShadeSchema(BaseModel):
-    """honeybee.shade.Shade; after merging, `geometry.mesh` holds the
+    """honeybee Shade or ShadeMesh; after merging, `geometry.mesh` holds the
     group's single joined Mesh3D (US-VIEW-7 crit. 5)."""
 
     type: str
@@ -73,8 +82,9 @@ class ShadeSchema(BaseModel):
     display_name: str
     # Honeybee's Shade.to_dict() omits the key when false (overhangs, fins,
     # reveals) and from_dict() reads a missing key as false; match it (#143).
+    # ShadeMesh.to_dict() omits it when true, so extraction always sets it.
     is_detached: bool = False
-    geometry: Face3DSchema
+    geometry: ShadeGeometrySchema
 
 
 class ShadeGroupSchema(BaseModel):

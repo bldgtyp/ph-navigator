@@ -28,7 +28,11 @@ from features.model_viewer.model_data import model_data_object_key
 from main import app
 from tests.test_assets_service import NoopThumbnailer
 from tests.test_mcp import clean_mcp_tables
-from tests.test_model_viewer_extraction import _model_with_same_named_systems, _primary_hbjson_with_window_overhang
+from tests.test_model_viewer_extraction import (
+    _model_with_same_named_systems,
+    _primary_hbjson_with_shade_meshes,
+    _primary_hbjson_with_window_overhang,
+)
 from tests.test_model_viewer_files import (
     FakeR2Client,
     _files_url,
@@ -414,6 +418,24 @@ def test_artifact_from_an_older_extraction_is_rebuilt_on_the_next_read(
     rebuilt = client.get(url)
     assert rebuilt.json() == current.json()
     assert model_data_object_key(file_row["asset_id"]) in fake_r2.objects
+
+
+def test_shade_mesh_reaches_a_file_stored_before_it_was_read(
+    clean_document_tables: None, fake_r2: FakeR2Client
+) -> None:
+    """Issue #142: a v2 artifact lacks the ShadeMesh, so it must not be served."""
+    client = signed_in_client()
+    project = create_project(client)
+    file_row = _linked_file(
+        client, fake_r2, project["id"], json.dumps(_primary_hbjson_with_shade_meshes("Trees")).encode()
+    )
+    del fake_r2.objects[model_data_object_key(file_row["asset_id"])]
+    fake_r2.put_object(
+        f"derived/{file_row['asset_id']}/model_data.v2.json.gz", gzip.compress(b"{}"), "application/json"
+    )
+
+    payload = client.get(_model_data_url(project["id"], file_row["id"])).json()
+    assert [group["shades"][0]["type"] for group in payload["shading_elements"]].count("ShadeMesh") == 1
 
 
 @pytest.mark.parametrize("error", [ModelParseError("refused by this parser"), RuntimeError("extraction broke")])

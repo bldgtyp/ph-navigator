@@ -77,6 +77,12 @@ export type Face3D = {
   area: number | null;
 };
 
+/** A shade stored as a mesh has no single boundary or plane. */
+export type ShadeGeometry = Omit<Face3D, "boundary" | "plane"> & {
+  boundary: Face3D["boundary"] | null;
+  plane: Plane3D | null;
+};
+
 export type BoundaryCondition = {
   type: string;
 };
@@ -312,7 +318,7 @@ export type ShadeModelData = {
   user_data: Record<string, unknown> | null;
   display_name: string;
   is_detached: boolean;
-  geometry: Face3D;
+  geometry: ShadeGeometry;
 };
 
 export type ShadeGroupModelData = {
