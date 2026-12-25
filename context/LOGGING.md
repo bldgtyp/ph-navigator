@@ -85,10 +85,8 @@ uvicorn and Alembic.
 5. `structlog.processors.StackInfoRenderer()`
 6. `structlog.processors.format_exc_info`
 7. **Redaction processor** (custom, ~15 lines): walks the event dict and
-   replaces values for known-sensitive keys with `"***"`. Keys are
-   matched case-insensitively against a small allowlist:
-   `password`, `passwd`, `secret`, `token`, `authorization`, `cookie`,
-   `api_key`, `bearer`, `fernet_key`, `client_secret`, `private_key`.
+   replaces the value of a top-level key whose name ends in a credential
+   word (`_SENSITIVE_KEY` in `backend/logging_config.py`) with `"***"`.
    Defense in depth — the convention ("never log secrets") is the
    primary control; the processor catches the inevitable mistake.
 8. **Field-size cap processor** (custom, ~10 lines): truncates any

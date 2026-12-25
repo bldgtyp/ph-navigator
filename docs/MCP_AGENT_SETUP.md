@@ -195,8 +195,8 @@ draft edit.
   `discard_draft`, and confirm the draft is gone.
 - Never run `create_project`, `delete_project`, `restore_project`, or
   `hard_delete_project` without an explicit request for that exact operation.
-  Status-item, upload, and weather-source tools write directly (no draft), so
-  the same rule applies to them in production. Treat hard delete as
+  Status-item, upload, weather-source and `update_project` tools write directly
+  (no draft), so the same rule applies to them in production. Treat hard delete as
   off-limits during autonomous work.
 
 MCP is a data/tool surface, not a rendered-UI test. Use the repo's supported

@@ -70,7 +70,7 @@ LOG_METHODS = {"debug", "info", "warning", "error", "exception", "critical"}
 EVENT_NAME = re.compile(r"[a-z0-9_]+(\.[a-z0-9_]+)+")
 # Matches the last word, so `token_id` and `payload_parse_ms` stay loggable and `access_token` does not.
 UNLOGGABLE_FIELD = re.compile(
-    r"(?:^|_)(?:email|display_name|password|password_hash|token|secret|cookie|authorization|headers?"
+    r"(?:^|_)(?:email|display_name|password|password_hash|token|secret|cookie|session_id|authorization|headers?"
     r"|query|query_string|body|patch|payload|document)$"
 )
 

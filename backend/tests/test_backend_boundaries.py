@@ -64,6 +64,7 @@ def test_real_features_tree_passes() -> None:
         ("jobs_routes.py", "from .jobs_repository import load\n", "jobs_routes.py:1", "call a service function"),
         ("service.py", "log.info('widget.saved', access_token=t)\n", "service.py:1", "log an id"),
         ("service.py", "log.info('widget.saved', request_body=b)\n", "service.py:1", "log an id"),
+        ("service.py", "log.info('widget.saved', raw_session_id=s)\n", "service.py:1", "log an id"),
         ("service.py", "log.info('widget.saved', password_hash=h)\n", "service.py:1", "log an id"),
         ("schemas.py", "", "schemas.py:1", "models.py"),
     ],

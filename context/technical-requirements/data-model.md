@@ -35,8 +35,8 @@ sessions (
     user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_seen_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-                    -- advances on authenticated requests; the sliding
-                    -- window is Settings.session_lifetime_minutes
+                    -- advances on authenticated requests, at most once per
+                    -- Settings.session_touch_throttle_seconds
     expires_at      TIMESTAMPTZ NOT NULL,
     invalidated_at  TIMESTAMPTZ,
                     -- NULL = active. Set when the session ends:
