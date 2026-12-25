@@ -1,7 +1,7 @@
 ---
 DATE: 2026-12-24
 TIME: 22:35 EST
-STATUS: In review
+STATUS: Merged to main
 AUTHOR: Claude with Ed May
 SCOPE: Replace agent-facing prose with checks; measure what text is still needed.
 RELATED: context/CODING_STANDARDS.md, AGENTS.md
@@ -10,7 +10,8 @@ ISSUE: https://github.com/bldgtyp/ph-navigator/issues/155
 
 # STATUS: Agent text to checks
 
-Checks, shortened docs and the false-claim fixes are on branch `refactor/agent-text-to-checks`.
+Merged in [PR #156](https://github.com/bldgtyp/ph-navigator/pull/156). Archive this packet once the
+decisions below are made.
 The experiment is finished; results and limits are in [`RESULTS.md`](RESULTS.md).
 
 ## Left for a decision
