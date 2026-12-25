@@ -126,7 +126,9 @@ async def validation_exception_handler(request: Request, exc: Exception) -> JSON
         raise exc
 
     errors = jsonable_encoder(exc.errors())
-    log.warning("api.validation_error", status=status.HTTP_422_UNPROCESSABLE_CONTENT, errors=errors)
+    # `input` and `ctx` echo what the client sent, which can be a password or a project document.
+    logged_errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in errors]
+    log.warning("api.validation_error", status=status.HTTP_422_UNPROCESSABLE_CONTENT, errors=logged_errors)
     return error_response(
         request=request,
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

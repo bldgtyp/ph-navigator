@@ -42,6 +42,21 @@ def test_validation_error_logs_same_request_id_as_response(caplog: pytest.LogCap
     assert record["errors"]
 
 
+def test_validation_error_log_omits_submitted_values(caplog: pytest.LogCaptureFixture) -> None:
+    # For a missing field, pydantic reports the whole body as `input`: on sign-in, that is the password.
+    logging_config.configure_logging(_settings())
+    client = TestClient(_app())
+
+    with caplog.at_level(logging.WARNING):
+        client.post("/items", json={"password": "planted-secret"})
+        client.post("/items", json={"count": "planted-secret"})
+
+    logged = [record.msg["errors"] for record in caplog.records if getattr(record, "event", None)]
+    assert [error["loc"] for errors in logged for error in errors] == [["body", "count"], ["body", "count"]]
+    assert "planted-secret" not in caplog.text
+    assert "planted-secret" not in str(logged)
+
+
 def test_http_500_error_logs_same_request_id_as_response(caplog: pytest.LogCaptureFixture) -> None:
     logging_config.configure_logging(_settings())
     client = TestClient(_app())
