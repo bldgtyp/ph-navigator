@@ -163,6 +163,7 @@ def test_read_tools_reject_token_without_asset_read(clean_mcp_tables: None, monk
 @pytest.mark.parametrize(
     ("scopes", "missing"),
     [
+        (["project:read", "asset:read"], "project:write"),
         (["project:read", "project:write", "asset:read"], "asset:write"),
         (["project:read", "asset:read", "asset:write"], "project:write"),
     ],
