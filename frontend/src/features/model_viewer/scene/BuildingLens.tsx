@@ -17,7 +17,7 @@ import {
   lineRenderOrder,
   pointerPoint,
   resolveLineHighlightTier,
-  topLineIdAtHit,
+  topDrawnFirst,
   type LineHighlightTier,
   type PointerPoint,
 } from "../lib/selection";
@@ -63,6 +63,7 @@ export function BuildingLens({
   const measureActive = useModelViewerStore((state) => state.measureActive);
   const selectionId = useModelViewerStore((state) => state.selectionId);
   useLineRaycastTolerance();
+  usePointerFollowsDrawOrder();
   useClearSelectionWhenHidden(model, lens, theme);
   // The real building shows on building + site-sun; other lenses get the faint
   // merged ghost for context.
@@ -196,10 +197,10 @@ const LineObject = memo(function LineObject({
         if (!live) return;
         pointerDown.current = pointerPoint(event);
       }}
-      onPointerOver={(event) => live && handlePointerOver(event)}
+      onPointerOver={(event) => live && handlePointerOver(event, object.id)}
       onPointerOut={(event) => live && handlePointerOut(event)}
-      onClick={(event) => live && selectObject(event, pointerDown.current)}
-      onDoubleClick={(event) => live && zoomToObject(event)}
+      onClick={(event) => live && selectObject(event, pointerDown.current, object.id)}
+      onDoubleClick={(event) => live && zoomToObject(event, object.id)}
       userData={{ modelObjectId: object.id, meta: object.meta }}
     />
   );
@@ -215,6 +216,14 @@ function useLineRaycastTolerance(): void {
     params.Line2 = { ...(params.Line2 ?? {}), threshold: 0.55 };
     params.Line = { ...(params.Line ?? {}), threshold: 0.55 };
   }, [raycaster]);
+}
+
+function usePointerFollowsDrawOrder(): void {
+  const setEvents = useThree((state) => state.setEvents);
+  useEffect(() => {
+    setEvents({ filter: topDrawnFirst });
+    return () => setEvents({ filter: undefined });
+  }, [setEvents]);
 }
 
 function lineColor(
@@ -243,10 +252,10 @@ function lineWidth(style: LineRenderable["lineStyle"], tier: LineHighlightTier):
   }
 }
 
-function handlePointerOver(event: ThreeEvent<PointerEvent>): void {
+function handlePointerOver(event: ThreeEvent<PointerEvent>, objectId: string): void {
   event.stopPropagation();
   if (!isPointVisibleForSection(event.point, useModelViewerStore.getState().section)) return;
-  useModelViewerStore.getState().setHoverId(topLineIdAtHit(event.intersections, event.distance));
+  useModelViewerStore.getState().setHoverId(objectId);
 }
 
 function handlePointerOut(event: ThreeEvent<PointerEvent>): void {
@@ -254,26 +263,24 @@ function handlePointerOut(event: ThreeEvent<PointerEvent>): void {
   useModelViewerStore.getState().setHoverId(null);
 }
 
-function selectObject(event: ThreeEvent<MouseEvent>, pointerDown: PointerPoint | null): void {
+function selectObject(
+  event: ThreeEvent<MouseEvent>,
+  pointerDown: PointerPoint | null,
+  objectId: string,
+): void {
   event.stopPropagation();
   if (!isPointVisibleForSection(event.point, useModelViewerStore.getState().section)) return;
   const point = { clientX: event.nativeEvent.clientX, clientY: event.nativeEvent.clientY };
   if (!isClickWithinDragTolerance(pointerDown, point)) return;
-  const elementId = elementIdAtHit(event);
-  if (elementId) useModelViewerStore.getState().setSelectionId(elementId);
+  const elementId = elementIdForSegmentId(objectId) ?? objectId;
+  useModelViewerStore.getState().setSelectionId(elementId);
 }
 
-function elementIdAtHit(event: ThreeEvent<MouseEvent>): string | null {
-  const lineId = topLineIdAtHit(event.intersections, event.distance);
-  return lineId && (elementIdForSegmentId(lineId) ?? lineId);
-}
-
-function zoomToObject(event: ThreeEvent<MouseEvent>): void {
+function zoomToObject(event: ThreeEvent<MouseEvent>, objectId: string): void {
   event.stopPropagation();
   if (!isPointVisibleForSection(event.point, useModelViewerStore.getState().section)) return;
   const store = useModelViewerStore.getState();
-  const elementId = elementIdAtHit(event);
-  if (!elementId) return;
+  const elementId = elementIdForSegmentId(objectId) ?? objectId;
   store.setSelectionId(elementId);
   store.requestCamera("zoomTo", elementId);
 }

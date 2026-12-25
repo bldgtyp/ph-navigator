@@ -78,25 +78,20 @@ export function lineRenderOrder(
   return (hidden ? HIDDEN_LINE_RENDER_ORDER : LINE_RENDER_ORDER[tier]) + stackOrder;
 }
 
-type LineHit = {
-  distance: number;
-  object: { renderOrder: number; userData: Record<string, unknown> };
-};
-
 const SAME_SPOT_TOLERANCE_M = 1e-6;
 
 /**
- * The line drawn on top at a pointer hit. R3F gives lines on the same spot to
- * whichever mounted first, which need not be the visible one.
+ * Orders pointer hits so that, on the same spot, the object drawn on top comes
+ * first. R3F keeps mount order there, which need not be the visible one.
  */
-export function topLineIdAtHit(hits: LineHit[], distance: number): string | null {
-  let top: LineHit | null = null;
-  for (const hit of hits) {
-    if (Math.abs(hit.distance - distance) > SAME_SPOT_TOLERANCE_M) continue;
-    if (typeof hit.object.userData.modelObjectId !== "string") continue;
-    if (!top || hit.object.renderOrder > top.object.renderOrder) top = hit;
-  }
-  return (top?.object.userData.modelObjectId as string | undefined) ?? null;
+export function topDrawnFirst<Hit extends { distance: number; object: { renderOrder: number } }>(
+  hits: Hit[],
+): Hit[] {
+  return [...hits].sort((a, b) => {
+    const nearer = a.distance - b.distance;
+    if (Math.abs(nearer) > SAME_SPOT_TOLERANCE_M) return nearer;
+    return b.object.renderOrder - a.object.renderOrder;
+  });
 }
 
 /**

@@ -4,7 +4,7 @@ import {
   isElevatedLineHighlightTier,
   lineRenderOrder,
   resolveLineHighlightTier,
-  topLineIdAtHit,
+  topDrawnFirst,
 } from "../lib/selection";
 import { buildBuildingModel, type BuildingModel } from "../loaders/building";
 import type { ElementSummary } from "../loaders/lineElements";
@@ -199,12 +199,20 @@ describe("model viewer MEP elements", () => {
   // The supply copy was selected through the legend filter, then the filter was
   // cleared: it is drawn on top, so the pointer must stay with it.
   test("the pointer goes to the line drawn on top, not to one behind it", () => {
-    const exhaust = lineHit("duct:x#2:a", 10, lineRenderOrder("default", false, 0.5));
-    const supply = lineHit("duct:x:a", 10, lineRenderOrder("selectedSoft", false, 0));
-    const behind = lineHit("duct:y:a", 12, lineRenderOrder("focused", false, 0));
+    const hit = (id: string, distance: number, renderOrder: number) => ({
+      id,
+      distance,
+      object: { renderOrder },
+    });
+    const exhaust = hit("exhaust", 10, lineRenderOrder("default", false, 0.5));
+    const supply = hit("supply", 10, lineRenderOrder("selectedSoft", false, 0));
+    const behind = hit("behind", 12, lineRenderOrder("focused", false, 0));
 
-    expect(topLineIdAtHit([exhaust, supply, behind], 10)).toBe("duct:x:a");
-    expect(topLineIdAtHit([exhaust, behind], 10)).toBe("duct:x#2:a");
+    expect(topDrawnFirst([exhaust, supply, behind]).map(({ id }) => id)).toEqual([
+      "supply",
+      "exhaust",
+      "behind",
+    ]);
   });
 });
 
@@ -237,10 +245,6 @@ function ductElement(
 ) {
   const length = Object.values(segments).reduce((total, segment) => total + segment.length, 0);
   return { identifier, display_name: "Duct", duct_type, length, segments };
-}
-
-function lineHit(modelObjectId: string, distance: number, renderOrder: number) {
-  return { distance, object: { renderOrder, userData: { modelObjectId } } };
 }
 
 function mepElementData(): CombinedModelData {
