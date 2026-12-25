@@ -32,12 +32,10 @@
 | Term                       | Definition                                                                                                 | Aliases to avoid                            |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | **Catalog**                | The shared, curated starting library of reusable entries (Materials, Frame Types, Glazing Types)            | Library, master list, reference data        |
-| **Catalog entry**          | One identity row in a Catalog (e.g. one material), with one or more Catalog versions                       | Catalog row, catalog record, item           |
-| **Catalog version**        | A specific snapshot of a Catalog entry's values (e.g. "Skyline Ridge frame, 2024 spec")                    | Catalog revision, spec, edition             |
-| **Pick** *(verb)*          | Copying a Catalog version's values into a Project document; the Project then owns its copy                 | Import, link, reference, attach             |
-| **Catalog origin**         | Metadata stored on a copied entry pointing back to the Catalog entry, version, schema_version, synced_at  | Source ref, provenance, lineage             |
+| **Catalog entry**          | One identity row in a Catalog (e.g. one material)                                                          | Catalog row, catalog record, item           |
+| **Pick** *(verb)*          | Copying a Catalog entry's values into a Project document; the Project then owns its copy                   | Import, link, reference, attach             |
+| **Catalog origin**         | Metadata stored on a copied entry pointing back to the Catalog entry (`CatalogOrigin`)                     | Source ref, provenance, lineage             |
 | **Refresh from catalog**   | A per-entry UX that diffs a Project's copy against the live Catalog entry and lets the user reconcile     | Sync, pull updates, re-pick                 |
-| **catalog_schema_version** | Integer pinned at Pick time recording the Catalog's row schema at that moment; drives shim chains         | Catalog spec version, catalog format        |
 | **Project Material**       | A row in `tables.project_materials` — the Project's own copy of a Material, referenced by Segments by ID  | Material instance, used material            |
 | **Project Glazing**        | A row in `tables.project_glazings` — the Project's own documented copy of a Glazing Type, referenced by Aperture Elements by `glazing_id` | Glazing instance, used glazing              |
 | **Project Frame**          | A row in `tables.project_frames` — the Project's own documented copy of a Frame Type, referenced by Aperture Element frame-side ids | Frame instance, used frame                  |
@@ -125,7 +123,7 @@ resolves to a **Principal**, which maps to a **Capability** set —
 | ------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | **Dashboard**       | The signed-in landing page (`/dashboard`) listing the User's owned Projects                                    | Home, projects page                               |
 | **Project workspace** | The per-Project page (`/projects/{id}`) hosting the tab strip and Version panel                              | Project page, editor                              |
-| **Tab**             | One section of the Project workspace: Status, Climate, Apertures, Envelope, Spaces, Equipment, Thermal Bridges, Model, Documentation | Page, panel, view (use only contextually)         |
+| **Tab**             | One section of the Project workspace; `PROJECT_TABS` in `frontend/src/features/projects/lib.ts` lists them | Page, panel, view (use only contextually)         |
 | **Documentation tab** | The project-wide evidence tab at `/projects/{id}/documentation`; summarizes specification status, datasheets, and site-photo coverage from the owning document tables for editors and read-only public viewers | Site Photos tab, evidence page                    |
 | **Builder**         | The collective editing surfaces inside the Project workspace (everything that writes to the document)          | Editor, authoring mode                            |
 | **Catalog manager** | The top-nav surface for editing Catalog entries (`/catalog/{slug}`)                                            | Library admin, catalog editor                     |
@@ -144,12 +142,12 @@ resolves to a **Principal**, which maps to a **Capability** set —
 - A **Project** has one or more **Versions**; one is the **Active version**.
 - A **Version** holds one **Project document** (its `body`). Editing flows through a **Draft**, never the Version body directly.
 - **Save** overwrites the Active version; **Save As** creates a new Version. Locked Versions reject Save.
-- A **Project document** contains **Tables**: `assemblies`, `project_materials`, `project_glazings`, `project_frames`, `apertures`, `rooms`, `thermal_bridges`, `equipment`, `manufacturer_filters`.
+- A **Project document** contains **Tables**, listed by `ProjectDocumentTables` in `backend/features/project_document/document.py`.
 - An **Assembly** has ordered **Layers**; each Layer has **Segments**; each Segment references a **Project Material** by id.
 - A **Project Material** is the Project's copy of a Catalog **Material**, linked back via **catalog_origin**.
 - An **Aperture Type** is a grid of **Aperture Elements**, each referencing four side-specific **Project Frame** rows and one **Project Glazing** row by id. Apertures cover all envelope openings — doors, windows, skylights.
-- **Catalog entries** have **Catalog versions**; Picking copies values in. A Project never references a Catalog version live.
-- **Heat Pumps** are modeled as four project-scoped tables under `tables.equipment`: `heat_pump_outdoor_equip` (types) ← `heat_pump_outdoor_units` (instances, 1:N) → `heat_pump_indoor_units` (instances, 1:N) → `heat_pump_indoor_equip` (types, N:1). Indoor units may additionally link to an **ERV** row via `linked_erv_unit_id` for **Integrated unit** cases.
+- Picking copies a **Catalog entry**'s values in. A Project never references a Catalog entry live.
+- **Heat Pumps** are modeled as four project-scoped tables under `tables.equipment.heat_pumps`: `outdoor_equip` (types) ← `outdoor_units` (instances, 1:N) → `indoor_units` (instances, 1:N) → `indoor_equip` (types, N:1). Indoor units may additionally link to an **ERV** row via `linked_erv_unit_id` for **Integrated unit** cases.
 - **HBJSON** files are independent of Versions and never feed Builder tables.
 
 ## Example dialogue
@@ -162,14 +160,10 @@ resolves to a **Principal**, which maps to a **Capability** set —
 
 > **Domain expert:** "No. The Pick adds a row to `tables.project_materials` and sets the Segment's `project_material_id` *in the Draft body*. The Version's saved body doesn't change until Save runs. The new **Project Material** carries a **catalog_origin** so **Refresh from catalog** can later diff it against the live Catalog entry."
 
-> **Dev:** "What if the Catalog **schema_version** has bumped since the Pick?"
-
-> **Domain expert:** "The Project Material still has the old `catalog_schema_version` pinned on its `catalog_origin`. When the user opens Refresh, the shim chain runs the project's pinned snapshot forward to the current Catalog schema before computing the diff — the Project document itself isn't migrated until the user accepts."
-
 ## Flagged ambiguities
 
 - **"Project"** was used in two senses across the PRD: (a) the **Project** entity (metadata, owner, bt_number) and (b) the **Project document** (the JSONB body of a Version). These are distinct — Project metadata lives in the `projects` row; Project document lives in `project_versions.body`. Always qualify "Project document" when you mean the JSON body.
-- **"Material"** is overloaded: it can mean a **Catalog entry** (`catalog_materials`), a **Catalog version** (`catalog_material_versions`), or a **Project Material** (the inlined copy in `tables.project_materials`). Use the qualified term — the distinction matters for Refresh-from-catalog semantics.
+- **"Material"** is overloaded: it can mean a **Catalog entry** (`catalog_materials`) or a **Project Material** (the inlined copy in `tables.project_materials`). Use the qualified term — the distinction matters for Refresh-from-catalog semantics.
 - **"Draft"** is *not* a kind of Version — it's a server-side WIP buffer for crash-recovery. Never list it as a Version, never include it in diff `from`/`to` selectors except for "live vs last save" explicitly.
 - **"Owner"** is both the dashboard filter and the primary signed-in project
   reach relationship. A non-owner needs `projects.access.all`; team membership

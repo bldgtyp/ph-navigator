@@ -56,6 +56,12 @@ const NO_FETCH_IN_COMPONENT = {
     "Call the endpoint from the feature's api.ts and consume it through a query or mutation hook.",
 };
 
+const HAND_ROLLED_MODAL = {
+  selector: "JSXAttribute[name.name='aria-modal']",
+  message:
+    "Use ModalDialog + DialogActions from shared/ui: Cancel on the left, one verb-labelled primary on the right.",
+};
+
 const IDENTIFIER_LABEL = {
   selector:
     "ObjectExpression:has(> Property[key.name='isIdentifier'][value.value=true]) > Property[key.name='header'][value.value=/^(Name|Record-ID)$/]",
@@ -107,6 +113,7 @@ export default tseslint.config(
         "error",
         NO_FETCH_IN_EFFECT,
         NO_FETCH_IN_COMPONENT,
+        HAND_ROLLED_MODAL,
         IDENTIFIER_LABEL,
       ],
     },
@@ -114,7 +121,15 @@ export default tseslint.config(
   {
     files: ["src/shared/**/*.{ts,tsx}"],
     ignores: TESTS,
-    rules: { "no-restricted-imports": restrictedImports(SECOND_STACK, FEATURES_FROM_SHARED) },
+    rules: {
+      "no-restricted-imports": restrictedImports(SECOND_STACK, FEATURES_FROM_SHARED),
+      "no-restricted-syntax": [
+        "error",
+        NO_FETCH_IN_EFFECT,
+        NO_FETCH_IN_COMPONENT,
+        IDENTIFIER_LABEL,
+      ],
+    },
   },
   {
     // The DataTable's project-document adapter and the status vocabulary still reach into features/.

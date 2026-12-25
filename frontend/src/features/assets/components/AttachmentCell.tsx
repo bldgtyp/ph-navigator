@@ -287,6 +287,7 @@ function AttachmentModal({
   const isImage = asset?.content_type.startsWith("image/");
   const unavailable = !asset;
   return (
+    // eslint-disable-next-line no-restricted-syntax -- predates ModalDialog; migrate it.
     <div className="attachment-modal" role="dialog" aria-modal="true">
       <div className="attachment-modal-panel">
         <header>

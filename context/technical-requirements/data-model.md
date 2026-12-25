@@ -14,30 +14,17 @@ do not make it part of default startup context.
 
 ### 6.1 Relational layer (thin)
 
-```sql
-users (
-    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    email              TEXT NOT NULL,
-                       -- unique lower(email), enforced by
-                       -- `uq_users_email_lower`
-    display_name       TEXT NOT NULL,
-    password_hash      TEXT NOT NULL,
-                       -- Argon2id hash. TB-01 settings:
-                       -- time_cost=3, memory_cost=65536,
-                       -- parallelism=4.
-    units_preference   TEXT NOT NULL DEFAULT 'SI',
-                       -- 'SI' | 'IP'; per-user IP/SI display preference
-                       -- (0012). CHECK users_units_preference_allowed.
-    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
-    deleted_at         TIMESTAMPTZ
-                       -- soft-delete; replaced is_active (0021). The
-                       -- email-unique and single-active-session indexes
-                       -- are intentionally NOT scoped to deleted_at
-                       -- (resurrect-user pattern via upsert_user
-                       -- ON CONFLICT DO UPDATE SET deleted_at = NULL).
-)
+`context/DATA_STORAGE.md` §2 maps every relational table, and
+`backend/alembic/versions/` owns the columns. The sketches below cover
+selected tables and the reasons behind them.
 
+`users`: `password_hash` is Argon2id (`Settings.password_argon2_*`) and is NULL
+until an invited user sets a password. `deleted_at` is the soft delete. The
+email-unique and single-active-session indexes are intentionally NOT scoped to
+`deleted_at`, so `upsert_user` can resurrect a user with
+`ON CONFLICT DO UPDATE SET deleted_at = NULL`.
+
+```sql
 -- Server-side sessions. Required for single-active-session-per-user
 -- semantics (§13). HTTP-only cookie carries the session id; server
 -- looks up the row on every authenticated request.
@@ -48,8 +35,8 @@ sessions (
     user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_seen_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-                    -- updated on every authenticated request; expiry
-                    -- is computed as last_seen_at + 60 min
+                    -- advances on authenticated requests; the sliding
+                    -- window is Settings.session_lifetime_minutes
     expires_at      TIMESTAMPTZ NOT NULL,
     invalidated_at  TIMESTAMPTZ,
                     -- NULL = active. Set when the session ends:
@@ -67,11 +54,11 @@ CREATE UNIQUE INDEX uq_sessions_one_active_per_user
 projects (
     id                 UUID PRIMARY KEY,
     name               TEXT NOT NULL,
-    bt_number          TEXT NOT NULL UNIQUE,
+    bt_number          TEXT NOT NULL,
                        -- 4-digit BLDGTYP project number (TEXT for forward
-                       -- flexibility); UNIQUE without partial filter, so
-                       -- soft-deleted projects retain their numbers and
-                       -- numbers are never reused.
+                       -- flexibility); unique among live rows only
+                       -- (uq_projects_bt_number_live), so soft-deleting a
+                       -- project frees its number.
     client             TEXT,
     public_alias       TEXT,
                        -- user-settable public-facing title. `name` may carry
@@ -133,9 +120,7 @@ project_location (
                       -- per-field source/status metadata for derived values
                       -- such as county, elevation, and climate_zone.
     epw_asset_id        TEXT,
-                      -- points at project_assets.id (itself TEXT). UNENFORCED
-                      -- id — there is NO foreign key, so a purged asset can
-                      -- dangle here (2026-06-24 review REL-1).
+                      -- FK to project_assets(id), ON DELETE SET NULL
     epw_source_url      TEXT,
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 )
@@ -734,7 +719,7 @@ Properties of the document shape:
   table-local uniqueness, then preserves them. Server/admin import
   scripts may also generate ids. There is no `tmp-` id remapping phase
   for v1 document rows. Stable IDs are the unit of reference for
-  JSON-Patch operations (§8.3). They also matter for single-select
+  draft writes (§8.3). They also matter for single-select
   option references — rows hold `option_id` strings, never labels, so
   user-driven option renames are non-destructive.
 - **Asset URLs by reference.** Datasheets, site photos, and
@@ -1050,8 +1035,8 @@ Rules (post-Phase 1b):
 - **Current schema-version contract:** the project-document schema was
   squashed to a clean baseline once during pre-launch dev-only churn,
   and has bumped forward several times since
-  (`CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION`, currently `8`, `Literal[8]`
-  on `ProjectDocumentV1.schema_version` — `backend/features/project_document/document.py`).
+  (`CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION` in
+  `backend/features/project_document/document.py`).
   Each bump documented there (Space-Types promoted to a top-level table,
   the record-identity model, Heat Pumps' four-leaf-table consolidation,
   shared Datasheet fields on Electric Heaters/Ventilators, aperture
@@ -1265,22 +1250,13 @@ forbidden. The matrix lives in
 `backend/features/project_document/mutations/models.py::CONVERSION_MATRIX`
 and is mirrored byte-for-byte by the frontend.
 
-| Source ↘ Target → | `short_text` | `long_text` | `number` | `url` | `single_select` | `formula` |
-|---|---|---|---|---|---|---|
-| `short_text` | n/a | lossless | lossy | lossy | create_options | **discard_then_author** |
-| `long_text` | lossy | n/a | lossy | lossy | create_options | **discard_then_author** |
-| `number` | lossless | lossless | n/a | — | — | **discard_then_author** |
-| `url` | lossless | lossless | — | n/a | — | **discard_then_author** |
-| `single_select` | substitute_labels | substitute_labels | substitute_labels | — | n/a | **discard_then_author** |
-| `formula` | **lossless** (snapshot) | **lossless** (snapshot) | **lossy** (snapshot + parse) | **lossy** (snapshot + URL check) | **create_options** (materialize from snapshot) | n/a |
-
 Policy semantics:
 
 - **lossless** — every non-empty source row coerces without loss.
 - **lossy** — coercion may fail per row; failed rows fall into the
   preflight `incompatible` set and require `acknowledge_destructive`
   to clear.
-- **create_options** — `text → single_select`: enumerate distinct
+- **create_options** — `* → single_select`: enumerate distinct
   trimmed source values into a new option list (capped at 50, overflow
   rows surface as incompatibles).
 - **substitute_labels** — `single_select → text/number`: substitute the

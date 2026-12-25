@@ -107,22 +107,10 @@ draft patch does not.
 
 ### 8.3 Server-side draft buffer (crash-recovery, not persistence)
 
-```sql
-project_version_drafts (
-    version_id          UUID NOT NULL REFERENCES project_versions(id),
-    user_id             INTEGER NOT NULL REFERENCES users(id),
-    body                JSONB NOT NULL,     -- WIP document
-    schema_version      INTEGER NOT NULL,
-    base_version_etag   TEXT NOT NULL,
-                         -- saved version etag when the draft was created
-    draft_etag          TEXT NOT NULL,
-                         -- changes on every accepted draft mutation
-    last_patched_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_via         TEXT NOT NULL DEFAULT 'browser',
-                         -- 'browser' | 'mcp'
-    PRIMARY KEY (version_id, user_id)
-)
-```
+`backend/alembic/versions/` owns the `project_version_drafts` columns.
+`base_version_etag` is the saved-version ETag when the draft was created;
+`draft_etag` changes on every accepted draft mutation; `updated_via` records
+whether the last write came from the browser or MCP.
 
 Properties:
 - One draft per `(version_id, user_id)`. Different users editing the
@@ -173,10 +161,9 @@ Properties:
   stored draft. Save re-runs full-document validation as a final gate.
 - **Read-time forward-only upgrade is the live schema-migration
   mechanism.** Drafts and saved versions tag the body with
-  `schema_version: N`; current is `8`
-  (`CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION`,
-  `backend/features/project_document/document.py`), up from the
-  pre-launch clean-baseline squash. `backend/features/project_document/store.py`
+  `schema_version: N`; `CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION` in
+  `backend/features/project_document/document.py` is the current value.
+  `backend/features/project_document/store.py`
   upgrades a stale `version`/`draft` body at read time
   (`upgrade_document_with_errors` → `upgrade_project_document`); when a
   draft is upgraded, `repository.rewrite_draft_body` persists the
@@ -251,12 +238,8 @@ Implementation:
   dirty scope, freeze that scope and show a reload/review banner; v1
   does not attempt field-level merge.
 - **MCP/browser collision policy.** MCP mutating tools share the token
-  issuer's draft, but MCP writes acquire a short draft edit lease. While
-  the lease is active, open browser editors show an "MCP editing" visual
-  indicator and freeze write controls. After the MCP write completes,
-  the browser does not silently merge into an active editor: it shows a
-  banner offering Review changes / Reload draft. Read-only navigation
-  and viewing remain available during the lease.
+  issuer's draft and its `draft_etag`, so a stale writer gets 409. There is
+  no edit lease.
 - **MCP token revocation.** Revocation blocks the token's next request.
   A request that already passed auth may complete atomically; PHN does
   not promise to cancel an in-flight DB transaction. Any follow-up or
@@ -275,7 +258,7 @@ Implementation:
   does not switch its current view until the target version body has
   been fetched successfully. If Save succeeds but the target fetch
   fails, the user remains on the saved source version in a clean state
-  with a retryable "couldn't open target version" toast.
+  with a retryable "couldn't open target version" error.
 - **Whole-draft ETag for table replacement.** `replace_table` is not
   table-scoped concurrency in v1. It consumes and bumps the same
   `draft_etag` as other accepted draft writes. If two clients replace unrelated tables
@@ -298,13 +281,9 @@ MVP backend tests must cover:
 - Save against a locked version returns 409;
 - Save As from a locked version succeeds;
 - stale Save returns 409 and preserves the draft;
-- unguarded array patch returns 400;
-- guarded stale-index patch fails closed;
 - same-editor browser tabs can edit disjoint UI scopes against one draft;
 - same-scope browser-tab conflicts freeze the stale tab and preserve its
   local edits until reload/review;
-- MCP edit lease freezes browser write controls and surfaces a visual
-  indicator;
 - MCP token revocation blocks the next token request and blocks any
   post-upload/commit step after revocation;
 - locking a version with open drafts rejects subsequent draft patch and

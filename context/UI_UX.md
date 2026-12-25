@@ -66,9 +66,9 @@ direction. Treat V1 findings with this taxonomy:
 
 Current V1-derived invariants:
 
-- Project workspace tabs stay: Status, Climate, Apertures, Envelope,
-  Spaces, Equipment, Thermal Bridges, Model, Documentation.
-- Status remains the default project landing surface.
+- Project workspace tabs stay: `PROJECT_TABS` in
+  `frontend/src/features/projects/lib.ts` is the list.
+- Overview is the default project landing surface.
 - Windows and assemblies need visual builders, not only tables.
 - Dense table views remain central for equipment, materials, and
   catalog-like records.
@@ -91,8 +91,8 @@ Current V1-derived invariants:
 > BLDGTYP brand. **There is no Tailwind and no shadcn/ui.** Earlier
 > drafts of this section and PRD §12 prescribed Tailwind + shadcn; that
 > prescription was the source of the "ghost token" vocabulary
-> (`--surface`, `--border`, `--danger`, `--font-sans`,
-> `--text-on-accent`) the CSS-rationalization pass had to hunt down, and
+> (`--surface`, `--border`, `--danger`, `--font-sans`)
+> the CSS-rationalization pass had to hunt down, and
 > it was **dropped** (decision: reconcile docs to reality, no migration —
 > see the 2026-06-14 CSS review, Theme 10). Build new UI as plain CSS
 > against the tokens below.
@@ -216,11 +216,11 @@ The brand-asset dependency (vendoring + self-hosting) is resolved — see
 
 Present on signed-in app pages and Viewer project reads. Viewers
 use the same project workspace routes in read-only mode
-(§2.11).
+(§2.12).
 
 ```
 ┌────────────────────────────────────────────────────────────────────┐
-│ [PH-Nav]  Project Foo › Status                 Catalogs ▾   Ed ▾  │
+│ [PH-Nav]  Project Foo › Overview               Catalogs ▾   Ed ▾  │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -228,7 +228,7 @@ use the same project workspace routes in read-only mode
   Clicking returns to `/dashboard`.
 - **Adjacent right of logo:** breadcrumb context. Examples:
   - On `/dashboard` → just shows the logo (no breadcrumb).
-  - On `/projects/{id}` → "Project Foo › Status" (or the active tab).
+  - On `/projects/{id}` → "Project Foo › Overview" (or the active tab).
   - On `/catalog/materials` → "Catalogs › Materials".
   - Each breadcrumb segment is a link to the corresponding page.
 - **Center-right:** "Catalogs ▾" dropdown. Opens a small menu listing
@@ -252,11 +252,6 @@ use the same project workspace routes in read-only mode
 - **Responsive note (low priority for v1):** at narrow widths,
   breadcrumb collapses; logo stays. Phone is non-goal.
 
-### 1.2 Footer (signed-in app)
-
-Minimal: small text bottom-right with build/version (e.g. "PHN-V2
-build 2026-05-10.42") and a link to the changelog. No marketing.
-
 ### 1.3 Modals
 
 Used for:
@@ -265,56 +260,20 @@ Used for:
 - Forms that don't justify a full page (New project, Save As).
 - Conflict-resolution dialogs (409 on Save).
 
-Radix UI `Dialog` / `AlertDialog` primitives, styled with the shared
-plain-CSS `ModalDialog`. Always dismissible by Esc and clicking
-outside, **unless** the dialog is mid-confirmation of a destructive
-action (e.g. project delete final-confirm) — then only an explicit
-Cancel closes.
+`ModalDialog` (`frontend/src/shared/ui/ModalDialog.tsx`) is the shared shell;
+its props own the dismissal rules. Some DataTable dialogs use the Radix
+`Dialog` / `AlertDialog` primitives directly.
 
 ### 1.4 Toasts
 
-Used for:
-- "Saved." after successful Save.
-- "Saved as Round 1 Submit." after Save As.
-- Error notifications (network failure on draft sync, 409 on Save).
+There is no global toast system (decision D-06). Features use inline notice
+surfaces such as `UploadNoticeLine`.
 
-Intended behavior: auto-dismiss after 4 seconds; errors sticky until the
-user dismisses or clicks "View details." **Not yet built as a global
-system** — per decision D-06 there is currently no global toast; features
-use inline notice surfaces (e.g. `UploadNoticeLine`). No shadcn/Sonner
-dependency.
+### 1.5 Session expiry
 
-### 1.5 Session-expiry modal
-
-When a request returns 401 because the user's session expired (60-min
-idle) or was invalidated by sign-in on another device, the frontend
-opens a **session-expiry modal in place** rather than navigating
-away — so the in-memory document and current tab context are not
-lost.
-
-Modal contents:
-- Title: "Your session has expired"
-- Subtitle (varies by reason):
-  - Idle timeout: "You've been inactive for 60 minutes. Sign in to
-    continue."
-  - Superseded by new login: "Your account signed in on another
-    device. Sign in here to take over editing."
-- Email + password inputs (email pre-filled from the prior session if
-  remembered).
-- "Sign in" primary button.
-- No Cancel / Dismiss; modal is non-dismissible. The user must sign
-  in or close the tab. (Closing the tab is a final-fallback for
-  signing out without re-authenticating.)
-
-On successful re-auth:
-- Modal closes.
-- The most recent failed request (or queue of failed requests) is
-  retried automatically.
-- A subtle toast: "Welcome back, Ed."
-
-If the user has unsaved in-memory changes that were never synced to
-the server-side draft (the queue had items pending when the 401
-occurred), those are queued and retried after re-auth as well.
+A signed-in tab that gets a 401 redirects to `/sign-in?next=…` and returns to
+the same URL after sign-in (`SessionExpiryRedirect`). An in-place re-auth
+modal is not built.
 
 ### 1.6 Empty states
 
@@ -343,9 +302,10 @@ choices, write pipeline, and lessons-learned live in
 `context/technical-requirements/data-table.md`. This subsection is
 the UI/UX-level summary that other pages reference.
 
-**Density and chrome.** 32 px row height, 1 px dividers, hover
-highlight on rows. Sticky-left first column for any table whose
-first column is the row identifier. Sticky 32 px left gutter outside
+**Density and chrome.** Row height is `--data-table-row-height`
+(`frontend/src/styles/tokens.css`); 1 px dividers, hover highlight on rows.
+Sticky-left first column for any table whose first
+column is the row identifier. Sticky left gutter outside
 the column model carries row numbers and the row-select target.
 Every column has a user-resizable, persisted width (drag the right
 edge of any header; double-click fits to content; defaults per field
@@ -385,7 +345,7 @@ selection:
   the table."* **Add N rows** appends and pastes all values,
   **Truncate** pastes only fitting rows, and **Cancel** writes
   nothing.
-- More clipboard columns than fit → silent drop with a toast note.
+- More clipboard columns than fit → the extra columns are dropped.
 
 Paste works **regardless of group / filter / sort** — a view
 transform never disables it. The target resolves against the same
@@ -403,17 +363,17 @@ mismatch. ⌘D fills down, ⌘R fills right. Pattern detection (1, 2, 3
 
 **Undo / redo.** ⌘Z and ⌘⇧Z revert / replay user actions. Undo
 operates per **gesture** — one ⌘Z reverts an entire paste, fill, or
-row-insert, not one cell at a time. POC bound: 8 entries, in-memory.
-Production undo is local-only; version switches, refetches, ETag
+row-insert, not one cell at a time. The stack is in memory,
+bounded by `DEFAULT_CAPACITY` in `useGridHistory.ts`. Undo is local-only; version switches, refetches, ETag
 mismatches, Save / Save As / Discard, and MCP/other-tab draft changes
 clear the undo stack (see `context/technical-requirements/data-table.md`).
 
 **Sort, filter, group, hide — toolbar-owned.** A toolbar above the
-table holds five buttons:
+table holds these buttons:
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│  Hide fields    Filter (2)    Group by    Sort by    Color    ⋯  │
+│  Hide fields    Filter (2)    Group by    Sort by             ⋯  │
 │                  green tint    purple       peach                │
 └──────────────────────────────────────────────────────────────────┘
 ```
@@ -426,10 +386,9 @@ Each button opens a popover:
   text (contains/is/is empty/…); number (=, !=, >, <, between, is
   empty); single_select (is any of, is none of, is empty). Empty/
   dormant rows pass everything (don't match the empty string).
-- **Group by.** Up to 3 levels; stacked rows with asc/desc.
+- **Group by.** Up to `MAX_GROUP_RULES` levels; stacked rows with asc/desc.
 - **Sort by.** Stacked rows; first row primary, rest are tiebreakers.
   Shift+click on a column header adds to the sort stack.
-- **Color.** Configurable row-coloring rules — placeholder in v1.
 
 When a button is active, it tints pale (filter-green, group-purple,
 sort-peach) and reads as a sentence fragment: *"Filtered by
@@ -453,9 +412,8 @@ Expand all.
 `materials.category`. Cells render as a colored pill; the inline
 editor is a popover with search, click-to-pick, and an inline
 `+ Add new option` form. Pasting a TSV column of category strings
-runs match-or-create case-insensitively, auto-assigns palette colors
-to new options, and reports the new options in a single toast:
-*"5 cells written. 3 new options created in 'category'."* Undo of
+runs match-or-create case-insensitively and auto-assigns palette colors
+to new options. Undo of
 the paste rolls back the cell writes **and** the new options
 together.
 
@@ -493,8 +451,7 @@ handling so internal inputs still receive their own keys. `role=
 announces filter/sort/group changes. Roving-tabindex hardening is a
 post-extraction lane.
 
-**Out of scope for v1.** Linked-record / relation cells; per-user
-non-contiguous selection; OR mode in filter; fill-handle pattern
+**Out of scope for v1.** Per-user non-contiguous selection; OR mode in filter; fill-handle pattern
 detection; comments / @mentions / presence cursors; mobile / phone
 optimization; dark-mode tint palette. See
 `context/technical-requirements/data-table.md`.
@@ -593,8 +550,7 @@ are building **plus §1 (common elements) above**. See
 2. Modal #1: warning + summary of consequences. Cancel / Continue.
 3. Modal #2: "Type the project name `Project Foo` to confirm."
    Confirm button disabled until exact match.
-4. On confirm: project soft-deleted, row removed from dashboard,
-   toast: "Project Foo deleted. Recovery is admin-only."
+4. On confirm: project soft-deleted, row removed from dashboard.
 
 ### 3.5 Open project → switch tab (US-3)
 
@@ -636,7 +592,7 @@ back to a user-story open question.
 |---|---|---|
 | UX-Q1 | Pinned vs. all visual treatment — distinct section or just sort-to-top? | distinct section |
 | UX-Q2 | Last-modified column format — relative ("2 hours ago") or absolute? | relative + tooltip absolute |
-| ~~UX-Q3~~ | ~~Project landing default tab?~~ | **Resolved 2026-05-10:** Status |
+| ~~UX-Q3~~ | ~~Project landing default tab?~~ | **Resolved:** Overview |
 | UX-Q4 | Save status indicator — dot, text, or both? | dot + tooltip text |
 | UX-Q5 | Catalogs nav — header dropdown (lean) or top-level page route? | header dropdown |
 | UX-Q6 | Empty-state primary action — single button or guided onboarding? | single button |
@@ -658,26 +614,3 @@ back to a user-story open question.
 
 These are deferred to the Claude Design pass that follows this
 content review.
-
----
-
-## 7. Index of pages by status
-
-| Page | Status | Priority |
-|---|---|---|
-| Sign-in (`/sign-in`) | Drafted | MVP |
-| Dashboard (`/dashboard`) | Drafted | MVP |
-| Catalog landing (`/catalog/{slug}`) | Placeholder | MVP |
-| Project workspace shell (header + tab bar) | Drafted | MVP |
-| Version dropdown picker (header) | Drafted | MVP |
-| Locked-version edit lockout banner | Drafted | MVP |
-| Overview tab (`/projects/{id}/overview`) | Shipped | MVP |
-| Apertures tab (`/projects/{id}/apertures`) — Builder, Glazings, Frames, U-Values | Shipped | MVP |
-| Envelope tab (`/projects/{id}/envelope`) — sub-tab structure + Assemblies + Materials | Drafted | MVP |
-| Envelope · Airtightness sub-tab | Placeholder | MVP |
-| Envelope · Site Photos sub-tab | Placeholder | MVP |
-| Equipment tab (`/projects/{id}/equipment`) | Placeholder | MVP |
-| Model tab (`/projects/{id}/model`) | Placeholder | MVP |
-| Documentation tab (`/projects/{id}/documentation`) | Drafted | MVP |
-| Project settings (overflow menu) | Placeholder | MVP (minus delete) |
-| Viewer public read (`/projects/{id}/{tab}`) | Drafted (high-level) | MVP |

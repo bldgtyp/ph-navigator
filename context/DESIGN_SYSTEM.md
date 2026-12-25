@@ -102,7 +102,7 @@ greys above — the greys are what actually renders.)*
 | Token | Value | Meaning |
 |-------|-------|---------|
 | `--phn-success` (+ `-bg`) | derived from `--accent-dark` | success |
-| `--phn-warning` (+ `-bg`) | warm amber (from `--highlight-text`) | warning |
+| `--phn-warning` (+ `-bg`) | dark magenta (from `--highlight-text`) | warning |
 | `--phn-danger` (+ `-bg`) | crimson-derived | danger / destructive |
 | `--attention-amber` | `#d97706` (amber) | non-status attention: Climate data gaps, Documentation write errors/zero meters |
 | `--attention-amber-bg` / `-border` / `-text` | amber @ 9% / 32% / 74% | the amber **panel** trio — the Documentation write-error banner. Mix here, never in a feature sheet: these were hand-mixed per feature until the percentages drifted apart |
@@ -387,29 +387,6 @@ hand-roll a backdrop, panel, or footer. The contract:
   that region instead.
 - **Backdrop-click.** OFF by default (forms can't lose input to a stray click);
   read-only viewers opt in with `dismissOnBackdrop`.
-
-## How this document is kept in front of the work
-
-A design system that lives only in a doc gets re-invented by whoever is fixing
-"just one CSS line". Three mechanisms carry it, and all three are load-bearing:
-
-1. **Routing.** `CLAUDE.md`'s dispatch table sends *any* user-visible change —
-   including a one-line tweak — here first, and `frontend/.instructions.md`
-   opens with a four-question visual pre-flight (component? state? dialog?
-   token?).
-2. **Presence at the moment of the edit.** `.claude/hooks/ui-design-system-hook.py`
-   (registered as a `PreToolUse` hook on Edit/Write) fires whenever a frontend
-   `.css` or feature/shared `.tsx` is edited and injects the state/component/
-   modal/token rules into the working context, whether or not anyone opened
-   this file. Editing `styles/tokens.css` adds a note that new tokens are a
-   design-system change, not a local fix.
-3. **Guards.** `pnpm run check:all` rejects off-system values (see § Guards);
-   `check:interaction-states` specifically rejects a hover/selected/armed rule
-   that paints from anything but the state language.
-
-When you *do* extend the system, update this file in the same commit — the
-hook and the guards point here, so a stale doc silently becomes the wrong
-instruction for every future agent.
 
 ## Where the real thing lives
 

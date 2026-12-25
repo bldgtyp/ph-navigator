@@ -15,9 +15,9 @@ Explore the codebase to surface architectural friction, then design deep module 
 
 Read domain documentation:
 
-1. `docs/CONTEXT_MAP.md` — bounded contexts and relationships
-2. `docs/contexts/*/CONTEXT.md` — ownership, invariants, contracts
-3. `docs/UBIQUITOUS_LANGUAGE.md` — canonical terminology
+1. `context/README.md` — index of contracts by area
+2. `context/GLOSSARY.md` — canonical terminology
+3. `context/technical-requirements/` — ownership, invariants, contracts
 
 ### 2. Explore the codebase
 
@@ -93,8 +93,8 @@ Give your recommendation. Be opinionated — the user wants a strong read.
 Based on user's choice:
 
 - If it warrants implementation → save as a spec in `docs/contexts/<name>/specs/`
-- If it's a significant architectural decision → consider an ADR in `docs/contexts/<name>/adrs/`
-- Update `docs/contexts/<name>/CONTEXT.md` if ownership or contracts change
+- If it's a significant architectural decision → record it in `context/TECH_STACK.md`
+- Update the matching `context/technical-requirements/` file if ownership or contracts change
 
 ## Dependency categories
 
@@ -108,10 +108,3 @@ Based on user's choice:
 ## Testing principle
 
 **Replace, don't layer.** Once boundary tests exist for a deepened module, delete the old shallow unit tests. Tests assert on observable outcomes through the public interface, not internal state.
-
-## Related skills
-
-- `/domain` — stress-test the chosen design against the domain model
-- `/spec` — formalize the improvement into a spec
-- `/slice` — break the refactor into vertical slices
-- `/holistic` — understand the broader system before refactoring

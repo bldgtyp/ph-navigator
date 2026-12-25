@@ -586,6 +586,7 @@ function ApertureUseSitesDrawer({
       <aside
         className="aperture-use-sites-drawer"
         role="dialog"
+        // eslint-disable-next-line no-restricted-syntax -- a side drawer, which ModalDialog does not cover.
         aria-modal="true"
         aria-labelledby="aperture-use-sites-drawer-title"
         onClick={(event) => event.stopPropagation()}

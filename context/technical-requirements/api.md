@@ -32,13 +32,11 @@ All endpoints live under a versioned prefix: `/api/v1/...`. Hard rules:
 - **OpenAPI per version.** `/api/v1/openapi.json`, `/api/v2/openapi.json`.
 - **Document body schema versioning is independent** from API
   versioning. `/api/v1` upgrades project-document bodies forward at
-  read time toward the current schema (`CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION`,
-  currently `8`) and rejects bodies it cannot upgrade. See
+  read time toward the current schema
+  (`CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION`) and rejects bodies it cannot
+  upgrade. See
   `save-versioning.md` for the read-time upgrade mechanism and §10.5 for
   the schema-bump discipline (dict-to-dict upgraders, fixtures, audit CLI).
-- **Deprecation marking.** Endpoints scheduled for removal carry a
-  `Deprecation: true` response header and an entry in
-  `/api/v1/deprecations`.
 
 This costs ~zero on day 1 (just a router prefix) and saves real pain
 later.
@@ -54,9 +52,8 @@ POST   /api/v1/auth/logout      invalidates current session and clears cookie
 
 Login failures return the generic `invalid_credentials` structured
 error. Session failures distinguish `not_authenticated`,
-`session_expired`, and `session_invalidated` so the frontend can choose
-the correct re-auth modal copy. All mutating auth routes still pass the
-same Origin policy as later project writes.
+`session_expired`, and `session_invalidated`. All mutating
+auth routes still pass the same Origin policy as later project writes.
 
 TB-01 implementation details:
 
@@ -73,9 +70,8 @@ TB-01 implementation details:
 - Mutating browser requests under `/api/` require an `Origin` matching
   the configured CORS origins. The unauthenticated agent device start/poll
   endpoints are the narrow exceptions; neither carries a browser session.
-- The frontend currently uses a route-level auth guard for the empty
-  dashboard. The in-place re-auth modal remains required before the
-  first editable project surface ships.
+- When a session ends, the frontend redirects to sign-in
+  (`SessionExpiryRedirect`). An in-place re-auth modal is not built.
 
 ### 9.2b Admin user management (added, undated — shipped 2026-06-29)
 
@@ -123,7 +119,7 @@ POST   /api/v1/projects                         create (creates "Working" v0)
 GET    /api/v1/projects/{id}                    metadata + version list
 PATCH  /api/v1/projects/{id}                    rename, edit metadata,
                                                 transfer ownership
-DELETE /api/v1/projects/{id}                    soft delete
+POST   /api/v1/projects/{id}/delete             soft delete
 GET    /api/v1/projects/check-bt-number?value=X is this BT number available?
                                                 returns {available: bool,
                                                          conflict?: {id, name}}
@@ -138,11 +134,8 @@ feedback.
 ### 9.3 Versions
 
 ```
-GET    /api/v1/projects/{pid}/versions                         list
-POST   /api/v1/projects/{pid}/versions                         save-as-new (clone)
-GET    /api/v1/projects/{pid}/versions/{vid}                   metadata
 PATCH  /api/v1/projects/{pid}/versions/{vid}                   rename, lock, set-active
-DELETE /api/v1/projects/{pid}/versions/{vid}                   soft delete
+POST   /api/v1/projects/{pid}/versions/{vid}/delete            permanent delete
 ```
 
 ### 9.4 Document body (the editing surface)
@@ -182,8 +175,6 @@ GET    /api/v1/projects/{pid}/versions/{vid}/draft                   current use
                                                                      ETags, dirty tables,
                                                                      lock/edit state
                                                                      (200 even when clean)
-PATCH  /api/v1/projects/{pid}/versions/{vid}/draft                   apply JSON-Patch ops
-                                                                     to draft body
 PUT    /api/v1/projects/{pid}/versions/{vid}/draft/tables/{name}      replace one table
                                                                      in the draft
 DELETE /api/v1/projects/{pid}/versions/{vid}/draft                   discard draft
@@ -200,31 +191,8 @@ current project-document schema, editor `GET /draft` returns the same
 read-safe envelope shape as `GET /document`. This keeps the editor out
 of a broken tab, but mutating draft routes remain validation-gated.
 
-All mutating REST writes accept `Idempotency-Key`. Replay semantics:
-
-- scope = `(user_id, route, key)`;
-- TTL = 24 hours from first completed response;
-- replay after completion returns the cached response body and status;
-- same key with a different body on the same route returns
-  `409 idempotency_key_reuse`;
-- in-progress duplicate requests return `409 idempotency_in_progress`.
-
-Draft writes additionally use `If-Match` / `If-Match-Version` ETags as
-defined in §8.5 and the state-machine note.
-
-Heat Pumps Phase 0 adds active-version convenience endpoints that still
-write through the same draft buffer and ETag gates:
-
-```
-GET   /api/v1/projects/{pid}/equipment/heat-pumps
-PATCH /api/v1/projects/{pid}/equipment/heat-pumps/{table}
-```
-
-`{table}` is one of `outdoor-equip`, `indoor-equip`, `outdoor-units`,
-or `indoor-units`. The PATCH body is one JSON-Patch-style op against a
-row id path (`/-` for add, `/{row_id}` for replace/remove). Delete ops
-that would cascade accept `?dry-run=true` and return
-`cascade_preview.affected[]` without mutating.
+Draft writes use `If-Match` / `If-Match-Version` ETags as defined in
+`save-versioning.md` §8.5.
 
 ### 9.6 Diff
 
@@ -432,10 +400,10 @@ GET    /api/v1/projects/{pid}/assets/{aid}/download             stable PHN route
                                                                   signed R2 URL
 GET    /api/v1/projects/{pid}/assets/{aid}/url                  signed preview/download
                                                                   URLs + expires_at
-POST   /api/v1/projects/{pid}/assets/{aid}/attach               JSON-Patch attach
+POST   /api/v1/projects/{pid}/assets/{aid}/attach               attach
                                                                   into current
                                                                   user's draft
-POST   /api/v1/projects/{pid}/assets/{aid}/detach               JSON-Patch detach
+POST   /api/v1/projects/{pid}/assets/{aid}/detach               detach
                                                                   from current
                                                                   user's draft
 ```
@@ -459,8 +427,8 @@ MCP tools, and batch download flows). That envelope includes a
 preview and a `download_url` with attachment disposition for explicit
 download.
 
-`attach` and `detach` are convenience wrappers around the draft JSON-Patch
-API. They require `project:write` plus `asset:write`, obey the same ETag
+`attach` and `detach` write to the current user's draft.
+They require `project:write` plus `asset:write`, obey the same ETag
 rules as other draft writes, and only mutate asset-id arrays in the
 project document. They do not mutate saved versions directly.
 
@@ -481,10 +449,9 @@ POST   /api/v1/projects/{pid}/assets/bulk-upload-intent
        returns: { items: [ { asset_id, upload_url, expires_at,
                              duplicate_of? } ... ] }
 ```
-Batch version of `upload-intent` for multi-file drop. Each item is
-idempotent on `(project_id, content_hash_sha256)` via the existing
-`Idempotency-Key` header rule (§9.5). Items resolving to an existing
-asset return that `asset_id` plus `duplicate_of` instead of issuing a
+Batch version of `upload-intent` for multi-file drop. Items are
+deduplicated on `(project_id, content_hash_sha256)`: an item resolving to
+an existing asset returns that `asset_id` plus `duplicate_of` instead of issuing a
 new upload URL.
 
 ```
@@ -611,7 +578,7 @@ assumption or limit from defaults. Screened responses additionally carry the
 d1–d4 verdict, four criteria, path summaries, caveats, annual accumulation,
 and monthly node/interface profiles used by the Verdict and Where tiers. See:
 
-- `context/technical-requirements/envelope-commands.md` — the 29
+- `context/technical-requirements/envelope-commands.md` — the
   command kinds, request shapes, and conflict codes shared by the
   frontend and the MCP server.
 - `context/technical-requirements/envelope-thermal-preview.md` — the
@@ -632,16 +599,12 @@ POST   /api/v1/projects/{pid}/hbjson-files                   create HBJSON metad
                                                              + label/notes +
                                                              optional
                                                              project_version_id
-GET    /api/v1/projects/{pid}/hbjson-files/{fid}             metadata
 PATCH  /api/v1/projects/{pid}/hbjson-files/{fid}             rename, edit notes,
                                                              link/unlink project_version_id
 DELETE /api/v1/projects/{pid}/hbjson-files/{fid}             soft delete
 GET    /api/v1/projects/{pid}/hbjson-files/{fid}/download    redirect to signed R2 URL
                                                              (Content-Disposition:
                                                              attachment)
-GET    /api/v1/projects/{pid}/hbjson-files/{fid}/url         JSON: signed R2 URL +
-                                                             expires_at (for the viewer
-                                                             to fetch directly)
 ```
 
 HBJSON bytes are uploaded through the generic asset endpoints with

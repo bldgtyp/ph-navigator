@@ -110,9 +110,8 @@ redaction and size-cap treatment as application code.
 `configure_logging` is idempotent and **must clear pre-existing root
 handlers** before installing its own (`logging.getLogger().handlers.clear()`),
 otherwise `uvicorn --reload` and pytest fixtures produce duplicate
-output. Per-logger `propagate=False` is set on `uvicorn.error`,
-`uvicorn.access`, and `sqlalchemy.engine` so records flow through the
-root handler exactly once.
+output. Library loggers lose their own handlers and keep `propagate=True`,
+so their records reach the root handler exactly once.
 
 `alembic/env.py` loads `alembic.ini`'s logging section with
 `fileConfig(..., disable_existing_loggers=False)`. The stdlib default
@@ -213,53 +212,19 @@ returns to the browser. That is the contract that makes the
 
 ## Backend Convention For Feature Code
 
-Per `context/CODING_STANDARDS.md`, every feature owns
-`routes.py`/`models.py`/`service.py`/`repository.py`. Loggers live at
-module top:
+`check_backend_boundaries` requires a literal dotted event name (`project_document.saved`), because
+log search aggregates on it, and rejects fields that carry PII, credentials or bodies. Request
+fields are bound by the middleware; do not pass them again.
 
-```python
-import structlog
-
-log = structlog.get_logger(__name__)
-
-def save_project_document(...):
-    log.info(
-        "project_document.saved",
-        project_id=project_id,
-        version=version,
-        bytes=len(body),
-    )
-```
-
-**Event names are `snake_case.dotted`.** They become first-class facets
-in log search — `project_document.saved`, `project_document.stale_fingerprint`,
-`auth.session_created`, `mcp.token_revoked`. Do not use freeform
-sentences as messages — they do not aggregate.
-
-**Levels:**
-
-| Level | Use For |
+| Level | Use for |
 |---|---|
-| DEBUG | Step-through traces only useful while building a feature. Off in prod. |
-| INFO | Successful significant events — version saved, session created, project opened. |
-| WARNING | Expected-but-noteworthy paths — stale fingerprint, validation 4xx, token reuse. |
-| ERROR | 5xx, unhandled exceptions, data corruption discoveries. |
+| DEBUG | Temporary traces while building. Off in production. |
+| INFO | A significant success: version saved, project opened. |
+| WARNING | An expected deviation: stale fingerprint, validation 4xx, token reuse. |
+| ERROR | 5xx, unhandled exceptions, corrupt data. |
 
-**What to log:**
-
-- Workflow boundaries in `service.py` (save, version, delete, mutation
-  accept/reject, MCP write).
-- Authorization decisions in `access.py` (denied, granted-after-elevation).
-- Repository errors that are not the happy path.
-- Idempotency-key reuse and conflict resolution outcomes.
-
-**What not to log:**
-
-- Per-row reads on hot paths (table-view loads). Use a single
-  summary line with a count.
-- Document bodies, JSON-Patch ops, raw SQL parameters that include
-  user content.
-- Anything covered by the access log line emitted from middleware.
+Log workflow boundaries in `service.py` and denials in `access.py`. On hot paths log one summary line
+with a count, not one line per row.
 
 ## Frontend Stack
 
@@ -335,8 +300,8 @@ are non-negotiable:
 
 1. Never log secrets — passwords, session-cookie values, MCP bearer
    tokens, Fernet keys, raw R2 credentials, OAuth client secrets. The
-   redaction processor (see "Processor chain") is the safety net; the
-   call-site convention is the primary control.
+   redaction processor (see "Processor chain") checks top-level keys only,
+   so a secret nested inside a list or dict passes through it.
 2. Never log full request bodies. Log a stable identifier (`project_id`,
    `version_id`, `record_id`) and a shape descriptor (`bytes`,
    `op_count`).
@@ -358,24 +323,3 @@ are non-negotiable:
    re-raising the driver exception into a log line. Reserve
    `log.exception(...)` for genuinely unexpected errors caught at the
    middleware top level.
-
-## Review Checklist
-
-Before merging code that adds or changes logging:
-
-- Is the logger module-local (`log = structlog.get_logger(__name__)`)?
-- Are event names `snake_case.dotted` and aggregatable?
-- Are levels right (INFO success, WARNING expected-deviation, ERROR
-  unrecoverable)?
-- Does the log line carry `request_id`-bearing context (automatic if
-  the call sits inside a request)?
-- Does the payload exclude bodies, secrets, query strings, headers,
-  and PII per the rules above? (The redaction processor is a net, not
-  a license — call sites are still responsible.)
-- Are any new structured kwargs named to match the redaction allowlist
-  if they hold sensitive values? (i.e. prefer `token_id=` over a key
-  the processor cannot recognize.)
-- For new exception paths: does the error handler log the failure with
-  the same `request_id` that the user sees, and use a structured event
-  name rather than re-raising a driver exception into the log line?
-- For new feature code: did `ruff`, `ty check`, and `pytest` pass?

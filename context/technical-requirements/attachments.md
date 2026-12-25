@@ -56,9 +56,9 @@ automated tests**:
 
 V1 attachments are **pre-set core fields on a fixed roster of
 project-document tables**. There is no user-extensible Attachment
-column type in v1 — the closed v1 custom-field set
-(`{short_text, long_text, number, url, single_select, formula}`)
-stays unchanged.
+column type in v1: the closed `CustomFieldType` set in
+`backend/features/project_document/custom_fields.py` has no attachment
+member.
 
 Every attachment cell renders through one shared `<AttachmentCell>`
 component and goes through the same upload backbone (`project_assets`,
@@ -66,44 +66,10 @@ component and goes through the same upload backbone (`project_assets`,
 
 ## A2. The fixed v1 attachment-field roster
 
-Attachment cells exist ONLY on these PHN-declared core fields:
-
-| Document path | Core field | asset_kind | Allowed MIME / ext | Max files / cell | Max file size |
-|---|---|---|---|---|---|
-| `tables.project_materials[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.assemblies[*].layers[*].segments[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.project_glazings[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.project_glazings[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.project_frames[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.project_frames[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.equipment.ervs[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.equipment.ervs[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.equipment.pumps[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.equipment.pumps[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.equipment.fans[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.equipment.fans[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.equipment.hot_water_heaters[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.equipment.hot_water_heaters[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.equipment.hot_water_tanks[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.equipment.hot_water_tanks[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.equipment.electric_heaters[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.equipment.electric_heaters[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.equipment.appliances[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.equipment.appliances[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.equipment.heat_pumps.outdoor_equip[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.equipment.heat_pumps.outdoor_equip[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.equipment.heat_pumps.indoor_equip[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.equipment.heat_pumps.indoor_equip[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.equipment.heat_pumps.outdoor_units[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.equipment.heat_pumps.outdoor_units[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.equipment.heat_pumps.indoor_units[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.equipment.heat_pumps.indoor_units[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-| `tables.thermal_bridges.rows[*]` | `pdf_report_asset_ids[]` | `datasheet` | `application/pdf` | 5 | 25 MB |
-| `tables.thermal_bridges.rows[*]` | `datasheet_asset_ids[]` | `datasheet` | `application/pdf`, `image/png`, `image/jpeg`, `image/webp` | 5 | 25 MB |
-| `tables.thermal_bridges.rows[*]` | `photo_asset_ids[]` | `site_photo` | `image/png`, `image/jpeg`, `image/webp`, `image/heic`, `image/heif` (`.heic`/`.heif`) | 10 | 25 MB |
-
-Per-field config (allowed MIME, `max_count`, `max_file_size_mb`) lives
-in code in `backend/features/assets/registry.py`, with row-table
+Attachment cells exist ONLY on the PHN-declared core fields in
+`ATTACHMENT_FIELDS` (`backend/features/assets/registry.py`), which also owns
+each field's asset kind, allowed MIME types and extensions, `max_count` and
+`max_file_size_mb`, with row-table
 contracts in `backend/features/project_document/tables/_attachment_fields.py`
 (see `data-model.md` §6.6.7 registered-table-contract pattern). Adding
 a new attachment cell in v1.1+ is a code change, not a runtime change.
@@ -115,7 +81,7 @@ Equipment owner tables share this same upload path, so an editor can attach a
 JPEG or HEIC from either surface and publish it to public viewers with the
 normal Save Version control.
 
-Cell value shape (every entry above):
+Cell value shape (every attachment field):
 ```jsonc
 "datasheet_asset_ids": ["asset_01HX…", "asset_01HX…"]
 ```
@@ -231,7 +197,7 @@ Signed URL TTLs:
 - Keyboard: ←/→ paginate; **Delete / Backspace** detaches the
   currently-viewed attachment (modal advances or closes); Esc closes;
   ⌘D triggers Download.
-- PDF: lazy-loaded `pdfjs-dist` chunk renders page 1.
+- PDF: native `<iframe>`.
 - Image: native `<img>`.
 - HBJSON / other non-previewable: file-info panel + prominent
   Download button (no inline render).
@@ -288,9 +254,7 @@ Rules:
 - **Survives navigation.** Pending CellWrites are buffered against
   the originating `(project_id, version_id)` and posted to the draft
   API regardless of which version is on screen when complete-upload
-  returns. The frontend surfaces a small toast:
-  *"Datasheet attached to <project>/<table>/<row> (Working draft)"*
-  with a click-to-return link.
+  returns.
 - **Duplicate-within-cell:** before emitting the CellWrite, the
   frontend filters out asset_ids already present in the cell and
   shows a "already attached" tooltip on the source thumbnail. No
@@ -356,9 +320,7 @@ Failure handling:
 
 ## A8. Errors
 
-All conform to the common minimal envelope (`code`, `message`,
-`request_id`, `recoverability`, `details`) defined in
-`llm-mcp-schema.md` §10.3.
+REST and MCP use the error envelopes named in `llm-mcp-schema.md` §10.3.
 
 Codes introduced by this feature:
 - `asset_count_exceeded` — cell at the field's `max_count`.
@@ -367,12 +329,8 @@ Codes introduced by this feature:
 - `asset_size_exceeded` — file size > the field's `max_file_size_mb`.
 - `asset_upload_incomplete` — attach attempted on an asset whose
   `upload_status` is `pending` or `failed`.
-- `asset_thumbnail_pending` — read-side warning; client falls back
-  to generic icon.
 - `asset_cross_project_reference` — attach attempted on an asset
   belonging to a different project.
-- `asset_bulk_partial_failure` — used by bulk routes; includes
-  per-item error details.
 
 ## A9. Security
 

@@ -41,7 +41,7 @@ function parseArgs(argv) {
     label: null,
     out: null,
     base: process.env.E2E_BASE_URL ?? "http://localhost:5173",
-    email: process.env.E2E_EMAIL ?? "ed@example.com",
+    email: process.env.E2E_EMAIL ?? "codex@example.com",
     password: process.env.E2E_PASSWORD ?? "password",
     waits: [],
     hovers: [],

@@ -3,7 +3,7 @@
 > (§3), and the state-indicator cheatsheet (§4) stay in `../../UI_UX.md` —
 > read it alongside this page.
 
-# 2.10 Project settings (overflow menu, not a tab)
+# 2.11 Project settings (overflow menu, not a tab)
 
 **(Detailed in US-Settings.)**
 

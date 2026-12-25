@@ -96,10 +96,11 @@ with a best-effort failure screenshot.
 ### Many runs in a row: mind the login budget
 
 Every invocation signs in, and the public login route is rate limited
-(`Settings.login_rate_limit_per_account_per_minute`, 20/min per IP). Past that
+(`login_rate_limit_per_account_per_minute` and
+`login_rate_limit_per_ip_per_minute` in `backend/config.py`). Past that
 budget the sign-in silently returns 429 and the run dies on
 `page.waitForURL: Timeout` — which reads like a broken page, not a throttle.
-A dozen back-to-back runs is fine; a scripted loop over many routes is not.
+A few back-to-back runs are fine; a scripted loop over many routes is not.
 For loops, reuse one session: `font-audit.mjs --storage-state <path>` signs in
 on the first run and restores the cookie on the rest (see
 `font-audit-sweep.mjs`). `agent-browser.mjs` has no such flag yet.

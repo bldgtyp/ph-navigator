@@ -119,12 +119,8 @@ these are the always-true authoring rules:
    `--fs-display` / `--fs-display-sm` (auth/page hero display type) and
    `--fs-canvas-annotation` (10px labels annotating a technical drawing).
 
-`check:typography` enforces all of this (CSS via a real CSS parser, TS/TSX
-entry points via fingerprinting), and runs **in native zero-debt mode**: the
-migration baseline (`scripts/typography-baseline.json`) was emptied when the
-2026-07 consolidation retired all 436 fingerprints, so any typography
-literal now fails CI directly. (`--update-baseline` exists only for a future
-deliberate migration; never use it to bless new debt.)
+`check:typography` enforces rules 1, 2, 5 and 6. Its baseline is empty: never add to it. Rules 3 and 4
+are not checked.
 
 The rendered half of the control is `make typography-eval`: a 25-state
 computed-style sweep evaluated against
@@ -211,60 +207,3 @@ TS components: import shared primitives from the `shared/ui` barrel
 6. Run `make frontend-dev-check` (fast) and the full `make ci` before you
    finish.
 
----
-
-## God-stylesheet split plan
-
-`base.css` (~1.9k lines) and `DataTable.css` (~2.8k lines) are the two
-remaining oversized sheets (both carry a `@size-exception`). P3 landed the
-first, cascade-safe cuts; the rest is incremental.
-
-**Done (P3):** `reset.css` (resets/utilities) and `base-responsive.css`
-(`<=760px`) were split out of `base.css`. `styles/panels.css` absorbed the
-shared card-panel recipe that had been living in `auth-page.css`.
-
-**`base.css` — planned sections** (extract into `styles/base/*.css`, each
-`@import`'d in current cascade order to stay neutral):
-
-1. `buttons.css` — `.primary/.secondary/.danger/.icon/.link-button`, `.chip*`
-2. `menus.css` — `.app-menu*`, `.account-menu*`, `.catalog-menu*`
-3. `tabs.css` — `.app-subtabs*`, `.pill-tab*`, `.breadcrumbs`
-4. `forms.css` — `.auth-form`, `.project-form`, `.settings-*`, `.form-*`,
-   `.autocomplete-select*`
-5. `layout.css` — `.dashboard-page`, `.project-page`, `.project-row`,
-   `.page-heading`, `.project-header`, deleted-project list
-6. `diff.css` — `.diff-*`, read-safe panels
-
-**`DataTable.css` — plan:** split by concern into
-`shared/ui/data-table/styles/*.css` (grid frame, header, cells/editors,
-popovers/menus, row selection/fill, axis tints) `@import`'d from one
-`DataTable.css` index. Higher risk (tightly coupled to the grid DOM) — do it
-behind interaction-level Playwright verification, one section per commit.
-
-When splitting: keep `@import` order identical to the source order so the
-cascade does not move, and verify in the browser.
-
----
-
-## Guards (run in `pnpm run check:all` → CI)
-
-| Script | Enforces |
-|--------|----------|
-| `check:css-vars` | every `var(--x)` in feature/shared CSS resolves to a defined token (brand allowlist sourced from `styles/brand/tokens.css`) |
-| `check:hex` | no raw `#hex` in feature/shared `.css`/`.tsx` (brand + `tokens.css` exempt) |
-| `check:sizes` | `.ts/.tsx/.css` ≤ 500 lines unless line 1 has `@size-exception` |
-| `check:z-index` | raw `z-index` integers must use the `--z-*` scale |
-| `check:shape` | feature-package file shape |
-| `check:typography` | typography comes from the token vocabulary or `inherit`; zero-debt (empty baseline — see [Typography rules](#typography-rules)) |
-| `check:interaction-states` | a state rule (`:hover`, `:focus-visible`, `[data-armed]`, `.is-selected`, …) paints its **ring** (`outline`/`box-shadow`) and **fill** (`background`) from the state tokens — see [Interaction states](#interaction-states). Existing debt is frozen in `scripts/interaction-states-baseline.json`; the ratchet may only shrink |
-
----
-
-## Deferred / follow-up
-
-A focused follow-up covers the judgment-heavy CSS-token tail that needs design
-review and per-literal visual verification — tokenizing the remaining
-`rgb()/rgba()/hsl()` literals, extending `check:hex` to those forms + `.ts`
-files (with sanctioned-palette exemptions), tightening the spacing/type scales,
-and folding the last literal radii. See
-`planning/archive/dated/2026-06-14/css-token-guard-sweep/`.

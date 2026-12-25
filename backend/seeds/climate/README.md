@@ -17,9 +17,7 @@ locally. Set `CLIMATE_SOURCE_DIR` to point the pipeline at a tree elsewhere.
 
 The **PHI/PHPP 10.6** library is a single licensed `.xlsx` workbook (the
 embedded `Climate`-worksheet library), not a tree of files; Ed's gitignored
-copy lives at
-`planning/archive/climate/example_data/phi_phpp_10_6_climate_data/`. The process
-step finds the `.xlsx` under whatever `--src` directory it is given.
+copy lives in a gitignored local folder. The process step finds the `.xlsx` under whatever `--src` directory it is given.
 
 ## Two-stage pipeline (process → seed)
 

@@ -2,7 +2,7 @@
 DATE: 2026-07-16
 STATUS: CANONICAL DEVELOPMENT AND DEPLOY WORKFLOW
 RELATED:
-  - CLAUDE.md
+  - AGENTS.md
   - context/PRODUCTION_DEPLOYMENT.md
   - context/ENVIRONMENT.md
   - .github/workflows/ci.yml
@@ -128,7 +128,7 @@ cd frontend && pnpm exec vitest run src/features/.../name.test.tsx
 
 Use the full closeout gate when the change is accepted and ready — the
 authoritative version (which runs the `simplify`/`docs-pass` skills first) is
-in the repo-root `CLAUDE.md`:
+in the repo-root `AGENTS.md`:
 
 ```bash
 make format

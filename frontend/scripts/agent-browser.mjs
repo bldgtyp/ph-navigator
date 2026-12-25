@@ -20,7 +20,7 @@
  * Flags:
  *   --out <path>       screenshot path (default working/agent-browser/shot-<ts>.png)
  *   --base <url>       base URL (default $E2E_BASE_URL or http://localhost:5173)
- *   --email <addr>     sign-in email (default $E2E_EMAIL or ed@example.com)
+ *   --email <addr>     sign-in email (default $E2E_EMAIL or codex@example.com)
  *   --password <pw>    sign-in password (default $E2E_PASSWORD or password)
  *   --wait <selector>  wait for a Playwright selector before shooting (repeatable)
  *   --click <selector> click a selector, in order (repeatable)
@@ -43,7 +43,7 @@ function parseArgs(argv) {
     route: "/",
     out: null,
     base: process.env.E2E_BASE_URL ?? "http://localhost:5173",
-    email: process.env.E2E_EMAIL ?? "ed@example.com",
+    email: process.env.E2E_EMAIL ?? "codex@example.com",
     password: process.env.E2E_PASSWORD ?? "password",
     waits: [],
     clicks: [],

@@ -20,7 +20,7 @@ Or from the repo root: `make backend`, `make typecheck`, `make test-backend`.
 ## Layout
 
 - `main.py` — FastAPI app + middleware
-- `config.py` — Pydantic Settings (the only `os.getenv` surface)
+- `config.py` — Pydantic Settings; app configuration enters here
 - `database.py` — raw psycopg connection pool helpers
 - `alembic/` — Alembic migrations (manual revisions; no ORM autogenerate)
 - `features/` — per-feature modules (added during build)

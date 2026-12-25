@@ -61,6 +61,12 @@ it.each([
     "feature's api.ts",
   ],
   [
+    "hand-rolled modal",
+    FEATURE_TSX,
+    'export const X = () => <div role="dialog" aria-modal="true" />;',
+    "ModalDialog + DialogActions",
+  ],
+  [
     "ambiguous identifier label",
     FEATURE_TSX,
     'export const c = { id: "n", header: "Name", isIdentifier: true };',
