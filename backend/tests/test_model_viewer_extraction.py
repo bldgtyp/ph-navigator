@@ -300,6 +300,17 @@ def test_shade_mesh_joins_the_shades_of_the_same_name(primary_data: CombinedMode
     assert joined.geometry.mesh.faces == shade.geometry.mesh.faces + added
 
 
+def test_joining_shades_merges_vertices_across_a_cell_edge() -> None:
+    """0.4e-7 and 0.6e-7 are within the merge tolerance but round to neighbouring cells."""
+    first = (Point3D(0.4e-7, 0), Point3D(1, 0), Point3D(0, 1))
+    second = (Point3D(0.6e-7, 0), Point3D(1, 0), Point3D(0, -1))
+
+    joined = _join_mesh_faces([first, second])
+
+    assert joined.faces == ((0, 1, 2), (0, 1, 3))
+    assert joined.vertices == (*first, second[2])
+
+
 def test_joining_shades_stores_only_the_cells_that_hold_a_vertex() -> None:
     """Issue #159: looking around each vertex must not store the empty cells it finds."""
     count = 1000
