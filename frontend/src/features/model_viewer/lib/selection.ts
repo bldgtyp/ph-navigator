@@ -56,6 +56,65 @@ export function resolveLineHighlightTier(
   return "default";
 }
 
+const HIDDEN_LINE_RENDER_ORDER = -1;
+const LINE_RENDER_ORDER: Record<LineHighlightTier, number> = {
+  default: 0,
+  hoverElement: 10,
+  selectedSoft: 20,
+  hoverSegment: 20,
+  focused: 20,
+};
+
+/**
+ * Draw order for one line; higher draws later, so it wins where two lines lie on
+ * the same spot (one duct listed as supply and exhaust). Filtered-out lines go
+ * under live ones. `stackOrder` (0 to <1) orders lines of the same tier.
+ */
+export function lineRenderOrder(
+  tier: LineHighlightTier,
+  hidden: boolean,
+  stackOrder: number,
+): number {
+  return (hidden ? HIDDEN_LINE_RENDER_ORDER : LINE_RENDER_ORDER[tier]) + stackOrder;
+}
+
+const SAME_SPOT_TOLERANCE_M = 1e-6;
+
+type PointerHit = {
+  distance: number;
+  object: { renderOrder: number; userData: Record<string, unknown> };
+};
+
+/**
+ * Orders pointer hits so that, where duct or pipe lines lie on the same spot, the
+ * one drawn on top comes first. R3F keeps mount order there, which need not be
+ * the visible one. Every other hit keeps its place: R3F already ranked it, with
+ * the camera gizmo ahead of nearer model objects.
+ */
+export function topDrawnLineFirst<Hit extends PointerHit>(hits: Hit[]): Hit[] {
+  const ordered: Hit[] = [];
+  for (const hit of hits) {
+    let at = ordered.length;
+    while (at > 0 && isDrawnOverLine(hit, ordered[at - 1])) at -= 1;
+    ordered.splice(at, 0, hit);
+  }
+  return ordered;
+}
+
+function isDrawnOverLine(hit: PointerHit, other: PointerHit | undefined): boolean {
+  return (
+    other !== undefined &&
+    "modelObjectId" in hit.object.userData &&
+    "modelObjectId" in other.object.userData &&
+    Math.abs(hit.distance - other.distance) <= SAME_SPOT_TOLERANCE_M &&
+    hit.object.renderOrder > other.object.renderOrder
+  );
+}
+
+/**
+ * Highlighted lines skip the depth test. They are wider than a plain line on the
+ * same spot, so their depths differ and the plain one would show through.
+ */
 export function isElevatedLineHighlightTier(tier: LineHighlightTier): boolean {
-  return tier === "selectedSoft" || tier === "hoverSegment" || tier === "focused";
+  return tier !== "default";
 }
