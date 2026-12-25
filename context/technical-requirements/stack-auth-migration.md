@@ -169,7 +169,8 @@ in-flight.
   ordinary API routes; CORS does not use `*` with credentials.
 - **Session lifetime** — sliding expiration of
   `Settings.session_lifetime_minutes` (`backend/config.py`). Every
-  authenticated request resets the expiry. Idle past it → session
+  authenticated request refreshes the cookie; the stored expiry moves at
+  most once per `Settings.session_touch_throttle_seconds`. Idle past it → session
   invalidated; client receives 401 on next request. Dirty editor tabs may
   send a lightweight keepalive while unsaved local state exists.
 - **Single active session per user.** Signing in creates a new

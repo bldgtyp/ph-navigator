@@ -428,9 +428,10 @@ preview and a `download_url` with attachment disposition for explicit
 download.
 
 `attach` and `detach` write to the current user's draft.
-They require `project:write` plus `asset:write`, obey the same ETag
-rules as other draft writes, and only mutate asset-id arrays in the
-project document. They do not mutate saved versions directly.
+In the browser they require editor access; `context/mcp.md` covers MCP
+scopes. They obey the same ETag rules as other draft writes. They change
+asset-id arrays, and attaching a datasheet or photo also sets the matching
+status field to complete. They do not mutate saved versions directly.
 
 #### 9.10.1 Bulk asset endpoints
 

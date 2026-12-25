@@ -22,11 +22,18 @@
     "ask": [
       "mcp__plugin_bldgtyp_phn__save_draft",
       "mcp__plugin_bldgtyp_phn__save_draft_as",
+      "mcp__plugin_bldgtyp_phn__create_project",
+      "mcp__plugin_bldgtyp_phn__delete_project",
+      "mcp__plugin_bldgtyp_phn__restore_project",
       "mcp__plugin_bldgtyp_phn__hard_delete_project",
-      "Bash(git push --tags*)",
-      "Bash(git push origin v*)",
-      "Bash(git push origin tag *)",
-      "Bash(git push origin refs/tags/*)"
+      "Bash(git tag v*)",
+      "Bash(git tag -* v*)",
+      "Bash(git push *--tags*)",
+      "Bash(git push *--follow-tags*)",
+      "Bash(git push *refs/tags/*)",
+      "Bash(git push * tag *)",
+      "Bash(git push * v0*)",
+      "Bash(git push * v1*)"
     ]
   }
 }

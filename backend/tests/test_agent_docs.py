@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from scripts.check_agent_docs import check_licensed_files, check_references, check_size_budgets
+from scripts.check_agent_docs import check_licensed_files, check_references, check_size_budgets, tracked_files
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -57,6 +58,13 @@ def test_size_budget_and_licensed_files_are_reported(tmp_path: Path) -> None:
     findings = list(check_licensed_files(["backend/tests/PHPP.XLSX", "a/b.csv"]))
     assert len(findings) == 1
     assert "licensed" in findings[0]
+
+
+def test_licensed_file_with_a_non_ascii_name_is_reported(tmp_path: Path) -> None:
+    (tmp_path / "Pr\u00fcfung.xlsx").write_bytes(b"")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    assert len(list(check_licensed_files(tracked_files(tmp_path)))) == 1
 
 
 def _commands(text: str, pattern: str) -> list[str]:

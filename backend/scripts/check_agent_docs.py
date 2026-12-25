@@ -45,9 +45,7 @@ EXTERNAL_PREFIXES = ("/", "../ph-navigator", "datasets/", "standards/", "backend
 
 
 def main() -> None:
-    tracked = subprocess.run(
-        ["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True
-    ).stdout.splitlines()
+    tracked = tracked_files(ROOT)
     findings = [
         *check_references(ROOT, tracked),
         *check_size_budgets(ROOT, SIZE_BUDGETS),
@@ -61,6 +59,12 @@ def main() -> None:
     print("Agent docs check passed.")
 
 
+def tracked_files(root: Path) -> list[str]:
+    # -z: git otherwise quotes names with non-ASCII characters, which would hide their suffix.
+    listing = subprocess.run(["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True, text=True).stdout
+    return [name for name in listing.split("\0") if name]
+
+
 def check_references(root: Path, tracked: Iterable[str]) -> Iterator[str]:
     files = set(tracked)
     folders = {parent.as_posix() for name in files for parent in Path(name).parents}
@@ -69,7 +73,7 @@ def check_references(root: Path, tracked: Iterable[str]) -> Iterator[str]:
     pnpm_scripts = set(json.loads((root / "frontend/package.json").read_text(encoding="utf-8"))["scripts"])
 
     for name in sorted(files):
-        if not name.endswith(".md") or UNSCANNED.match(name):
+        if not name.endswith(".md") or UNSCANNED.match(name) or (root / name).is_symlink():
             continue
         folder = os.path.dirname(name)
         fenced = False

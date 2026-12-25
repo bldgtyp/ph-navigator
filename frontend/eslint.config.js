@@ -44,10 +44,20 @@ const FEATURES_FROM_SHARED = {
 
 const restrictedImports = (...patterns) => ["error", { patterns }];
 
+// A feature api.ts function called inside an effect is not visible to a syntax rule, so
+// frontend/.instructions.md keeps that half of the rule as prose.
 const NO_FETCH_IN_EFFECT = {
   selector:
-    "CallExpression[callee.name='useEffect'] CallExpression[callee.name=/^(fetchJson|fetch|fetchBlob)$/]",
+    ":matches(CallExpression[callee.name='useEffect'], CallExpression[callee.property.name='useEffect']) CallExpression[callee.name=/^(fetchJson|fetch|fetchBlob)$/]",
   message: "Load server data with a TanStack Query hook in the feature's hooks.ts, not useEffect.",
+};
+
+const FETCH_MESSAGE =
+  "Use fetchJson from shared/api/client: it adds the request id, CSRF header, credentials and error envelope.";
+
+const NO_QUALIFIED_FETCH = {
+  selector: "MemberExpression[object.name=/^(window|globalThis|self)$/][property.name='fetch']",
+  message: FETCH_MESSAGE,
 };
 
 const NO_FETCH_IN_COMPONENT = {
@@ -57,14 +67,17 @@ const NO_FETCH_IN_COMPONENT = {
 };
 
 const HAND_ROLLED_MODAL = {
-  selector: "JSXAttribute[name.name='aria-modal']",
+  selector:
+    "JSXAttribute[name.name='aria-modal']:not([value.value='false']), JSXOpeningElement[name.name='dialog']",
   message:
     "Use ModalDialog + DialogActions from shared/ui: Cancel on the left, one verb-labelled primary on the right.",
 };
 
 const IDENTIFIER_LABEL = {
-  selector:
+  selector: [
     "ObjectExpression:has(> Property[key.name='isIdentifier'][value.value=true]) > Property[key.name='header'][value.value=/^(Name|Record-ID)$/]",
+    "CallExpression[callee.name=/^identifierColumn/] > ObjectExpression > Property[key.name=/^(header|fallbackHeader)$/][value.value=/^(Name|Record-ID)$/]",
+  ].join(", "),
   message:
     'Label the identifier column "Display Name": "Name" is ambiguous and "Record-ID" collides with the hidden row key.',
 };
@@ -98,11 +111,10 @@ export default tseslint.config(
         "error",
         {
           name: "fetch",
-          message:
-            "Use fetchJson from shared/api/client: it adds the request id, CSRF header, credentials and error envelope.",
+          message: FETCH_MESSAGE,
         },
       ],
-      "no-restricted-syntax": ["error", NO_FETCH_IN_EFFECT, IDENTIFIER_LABEL],
+      "no-restricted-syntax": ["error", NO_FETCH_IN_EFFECT, NO_QUALIFIED_FETCH, IDENTIFIER_LABEL],
     },
   },
   {
@@ -112,6 +124,7 @@ export default tseslint.config(
       "no-restricted-syntax": [
         "error",
         NO_FETCH_IN_EFFECT,
+        NO_QUALIFIED_FETCH,
         NO_FETCH_IN_COMPONENT,
         HAND_ROLLED_MODAL,
         IDENTIFIER_LABEL,
@@ -126,6 +139,7 @@ export default tseslint.config(
       "no-restricted-syntax": [
         "error",
         NO_FETCH_IN_EFFECT,
+        NO_QUALIFIED_FETCH,
         NO_FETCH_IN_COMPONENT,
         IDENTIFIER_LABEL,
       ],

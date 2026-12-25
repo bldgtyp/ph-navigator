@@ -60,7 +60,7 @@ project reach. Project tokens add their fixed project boundary. Write-capable
 tokens include `project:read` plus `project:write`; read-only scopes cannot call
 mutating tools. Creating a project additionally needs the opt-in,
 user-token-only `project:create` scope (see `context/mcp.md`). Mutating tools
-obey the ETag rules in `save-versioning.md` §8.5.
+follow the ETag rules in `save-versioning.md` §8.5.
 The installed client workflow, project-folder marker, and `phn-local` versus
 production `phn` setup are documented in `docs/MCP_AGENT_SETUP.md`.
 

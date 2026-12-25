@@ -92,7 +92,7 @@ Give your recommendation. Be opinionated — the user wants a strong read.
 
 Based on user's choice:
 
-- If it warrants implementation → save as a spec in `docs/contexts/<name>/specs/`
+- If it warrants implementation → write a packet under `planning/`, following `planning/.instructions.md`
 - If it's a significant architectural decision → record it in `context/TECH_STACK.md`
 - Update the matching `context/technical-requirements/` file if ownership or contracts change
 

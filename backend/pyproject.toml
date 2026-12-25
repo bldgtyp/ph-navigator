@@ -73,7 +73,13 @@ select = ["E", "F", "I", "B", "UP", "T20", "TID251"]
 "os.environ".msg = "Add a field to Settings in config.py and read `settings.<field>`; config.py is the only env reader."
 "sqlalchemy".msg = "App code uses raw parameterized SQL in repository.py; SQLAlchemy is for Alembic migrations only."
 "logging.getLogger".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
+"logging.debug".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
+"logging.info".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
+"logging.warning".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
+"logging.error".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
+"logging.exception".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
 "loguru".msg = "Use structlog; loguru replaces the root logger that uvicorn and Alembic share."
+"pydantic.v1".msg = "Pydantic v2 only: import from pydantic."
 "pydantic.validator".msg = "Pydantic v2 only: use field_validator."
 "pydantic.root_validator".msg = "Pydantic v2 only: use model_validator."
 

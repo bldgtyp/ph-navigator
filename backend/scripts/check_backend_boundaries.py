@@ -24,9 +24,7 @@ THIN_FEATURE_EXEMPTIONS = {
     "aperture_hbjson_export": "export-only route with no repository",
     "aperture_u_value": "computed route with no persistence",
     "apertures": "document-backed command/computed surface with no relational repository",
-    "apertures_mcp": "MCP adapters over aperture services",
     "schemas": "OpenAPI/schema export surface",
-    "shared": "shared helpers, not a feature package",
     "system": "health/version route with no repository",
 }
 
@@ -66,22 +64,15 @@ FORBIDDEN_IMPORTS: dict[str, tuple[tuple[str, str], ...]] = {
     ),
 }
 
+HTTP_METHODS = {"get", "post", "put", "patch", "delete", "api_route"}
 SQL_CALLS = {"execute", "executemany", "cursor"}
 LOG_METHODS = {"debug", "info", "warning", "error", "exception", "critical"}
 EVENT_NAME = re.compile(r"[a-z0-9_]+(\.[a-z0-9_]+)+")
-UNLOGGABLE_FIELDS = {
-    "email",
-    "display_name",
-    "password",
-    "token",
-    "secret",
-    "cookie",
-    "authorization",
-    "body",
-    "patch",
-    "payload",
-    "document",
-}
+# Matches the last word, so `token_id` and `payload_parse_ms` stay loggable and `access_token` does not.
+UNLOGGABLE_FIELD = re.compile(
+    r"(?:^|_)(?:email|display_name|password|password_hash|token|secret|cookie|authorization|headers?"
+    r"|query|query_string|body|patch|payload|document)$"
+)
 
 
 @dataclass(frozen=True)
@@ -120,10 +111,10 @@ def check_features(
         tree = ast.parse(source, filename=str(path))
         findings.extend(_check_layer_imports(name, tree))
         findings.extend(_check_log_calls(name, tree))
-        if path.name == "routes.py":
+        if _layer(name) == "routes.py":
             findings.extend(_check_route_paths(name, tree))
 
-        sql_lines = [] if path.name.endswith("repository.py") else list(_sql_call_lines(tree))
+        sql_lines = [] if _layer(name) == "repository.py" else list(_sql_call_lines(tree))
         if sql_lines:
             sql_modules.add(name)
             if name not in sql_exemptions:
@@ -156,44 +147,56 @@ def check_features(
 
 
 def _check_feature_shape(features: Path) -> Iterator[Finding]:
-    for package in sorted(path for path in features.iterdir() if path.is_dir() and not path.name.startswith("__")):
-        if package.name in THIN_FEATURE_EXEMPTIONS:
-            continue
-        if not (package / "routes.py").exists() and not (package / "service.py").exists():
+    # A top-level package with routes or a service is a feature; so is any nested package with routes.
+    packages = {path.parent for path in features.glob("*/service.py")} | {
+        path.parent for path in features.rglob("routes.py")
+    }
+    for package in sorted(packages):
+        name = package.relative_to(features).as_posix()
+        if name in THIN_FEATURE_EXEMPTIONS:
             continue
         for filename in LAYER_FILES:
             if not (package / filename).exists():
                 yield Finding(
-                    package.name,
-                    1,
-                    f"missing {filename}; every feature has {', '.join(LAYER_FILES)} even when one is thin",
+                    name, 1, f"missing {filename}; every feature has {', '.join(LAYER_FILES)} even when one is thin"
                 )
         if (package / "schemas.py").exists():
-            yield Finding(f"{package.name}/schemas.py", 1, "rename to models.py, the one home for feature DTOs")
+            yield Finding(f"{name}/schemas.py", 1, "rename to models.py, the one home for feature DTOs")
 
 
 def _check_layer_imports(name: str, tree: ast.AST) -> Iterator[Finding]:
-    layer = name.rsplit("/", 1)[-1]
-    if layer.endswith("repository.py"):
-        layer = "repository.py"
-    for module, line in _imported_modules(tree):
+    layer = _layer(name)
+    package = f"features.{name}".rsplit("/", 1)[0].replace("/", ".")
+    for module, line in _imported_modules(tree, package):
         for banned, fix in FORBIDDEN_IMPORTS.get(layer, ()):
-            hit = module.endswith(banned) if banned.startswith(".") else f"{module}.".startswith(f"{banned}.")
+            if banned.startswith("."):
+                hit = _layer(module.replace(".", "/") + ".py") == f"{banned[1:]}.py"
+            else:
+                hit = f"{module}.".startswith(f"{banned}.")
             if hit:
                 yield Finding(name, line, f"{layer} must not import {module}; {fix}")
 
 
-def _imported_modules(tree: ast.AST) -> Iterator[tuple[str, int]]:
-    """Yield modules, counting `from pkg import repository` as an import of `pkg.repository`."""
+def _layer(name: str) -> str:
+    """Map a file to its layer, so a split module such as option_jobs_repository.py keeps its rules."""
+    filename = name.rsplit("/", 1)[-1]
+    return next((layer for layer in LAYER_FILES if filename == layer or filename.endswith(f"_{layer}")), filename)
+
+
+def _imported_modules(tree: ast.AST, package: str) -> Iterator[tuple[str, int]]:
+    """Yield absolute module names; `from pkg import repository` also counts as `pkg.repository`."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 yield alias.name, node.lineno
         elif isinstance(node, ast.ImportFrom):
             module = node.module or ""
+            if node.level:
+                parents = package.split(".")
+                module = ".".join(filter(None, [*parents[: len(parents) - node.level + 1], module]))
             yield module, node.lineno
             for alias in node.names:
-                if alias.name in {"repository", "service"}:
+                if _layer(f"{alias.name}.py") in {"repository.py", "service.py"}:
                     yield f"{module}.{alias.name}", node.lineno
 
 
@@ -210,17 +213,25 @@ def _sql_call_lines(tree: ast.AST) -> Iterator[int]:
 
 
 def _check_route_paths(name: str, tree: ast.AST) -> Iterator[Finding]:
+    for path, line in _colon_routes(tree).items():
+        if path not in COLON_ACTION_ROUTES:
+            yield Finding(name, line, f"{path!r}: name actions with a slash, e.g. /items/{{id}}/archive")
+
+
+def _colon_routes(tree: ast.AST) -> dict[str, int]:
+    """Route paths that use the `:verb` style, from any router variable and either argument form."""
+    found: dict[str, int] = {}
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not node.args:
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
-        path = node.args[0]
-        if not (ast.unparse(node.func).startswith("router.") and isinstance(path, ast.Constant)):
+        if node.func.attr not in HTTP_METHODS or not ast.unparse(node.func.value).endswith("router"):
             continue
-        # FastAPI converters such as {name:path} are legal; a colon outside braces is the `:verb` style.
-        if path.value in COLON_ACTION_ROUTES:
-            continue
-        if ":" in re.sub(r"\{[^}]*\}", "", str(path.value)):
-            yield Finding(name, node.lineno, f"{path.value!r}: name actions with a slash, e.g. /items/{{id}}/archive")
+        candidates = [*node.args[:1], *(keyword.value for keyword in node.keywords if keyword.arg == "path")]
+        for path in candidates:
+            # FastAPI converters such as {name:path} are legal; only a colon outside braces is a verb.
+            if isinstance(path, ast.Constant) and ":" in re.sub(r"\{[^}]*\}", "", str(path.value)):
+                found[str(path.value)] = node.lineno
+    return found
 
 
 def _check_log_calls(name: str, tree: ast.AST) -> Iterator[Finding]:
@@ -242,7 +253,7 @@ def _check_log_calls(name: str, tree: ast.AST) -> Iterator[Finding]:
                 'log event must be a literal like "project_document.saved"; put the variable parts in keyword fields',
             )
         for keyword in node.keywords:
-            if keyword.arg in UNLOGGABLE_FIELDS:
+            if keyword.arg and UNLOGGABLE_FIELD.search(keyword.arg):
                 yield Finding(
                     name,
                     node.lineno,

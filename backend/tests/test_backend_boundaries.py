@@ -10,7 +10,15 @@ from pathlib import Path
 
 import pytest
 
-from scripts.check_backend_boundaries import FEATURES, SIZE_EXEMPTIONS, SQL_EXEMPTIONS, check_features
+from scripts import check_backend_boundaries
+from scripts.check_backend_boundaries import (
+    COLON_ACTION_ROUTES,
+    FEATURES,
+    SIZE_EXEMPTIONS,
+    SQL_EXEMPTIONS,
+    THIN_FEATURE_EXEMPTIONS,
+    check_features,
+)
 
 LAYERS = {"routes.py": "", "models.py": "", "service.py": "", "repository.py": ""}
 
@@ -49,6 +57,14 @@ def test_real_features_tree_passes() -> None:
         ("service.py", "log.info('Widget was saved')\n", "service.py:1", "project_document.saved"),
         ("service.py", "log.info('widget.saved', email=e)\n", "service.py:1", "log an id"),
         ("routes.py", "@router.post('/items/{id}:archive')\ndef f(): ...\n", "routes.py:1", "with a slash"),
+        ("routes.py", "@jobs_router.post(path='/items/{id}:run')\ndef f(): ...\n", "routes.py:1", "with a slash"),
+        ("routes.py", "from .repository import load\n", "routes.py:1", "call a service function"),
+        ("routes.py", "from . import repository\n", "routes.py:1", "call a service function"),
+        ("models.py", "from .service import x\n", "models.py:1", "move this logic into service.py"),
+        ("jobs_routes.py", "from .jobs_repository import load\n", "jobs_routes.py:1", "call a service function"),
+        ("service.py", "log.info('widget.saved', access_token=t)\n", "service.py:1", "log an id"),
+        ("service.py", "log.info('widget.saved', request_body=b)\n", "service.py:1", "log an id"),
+        ("service.py", "log.info('widget.saved', password_hash=h)\n", "service.py:1", "log an id"),
         ("schemas.py", "", "schemas.py:1", "models.py"),
     ],
 )
@@ -72,8 +88,31 @@ def test_missing_layer_is_reported(tmp_path: Path) -> None:
     ]
 
 
+def test_nested_feature_needs_every_layer(tmp_path: Path) -> None:
+    nested = tmp_path / "catalogs" / "widgets"
+    nested.mkdir(parents=True)
+    (nested / "routes.py").write_text("", encoding="utf-8")
+    findings = check_features(tmp_path, sql_exemptions={}, size_exemptions={})
+    assert {finding.path for finding in findings} == {"catalogs/widgets"}
+    assert len(findings) == 3
+
+
+@pytest.mark.parametrize(
+    ("list_name", "entries"),
+    [("THIN_FEATURE_EXEMPTIONS", [*THIN_FEATURE_EXEMPTIONS]), ("COLON_ACTION_ROUTES", [*COLON_ACTION_ROUTES])],
+)
+def test_every_exemption_is_still_needed(monkeypatch: pytest.MonkeyPatch, list_name: str, entries: list[str]) -> None:
+    monkeypatch.setattr(check_backend_boundaries, list_name, {})
+    findings = check_features(FEATURES, sql_exemptions=SQL_EXEMPTIONS, size_exemptions=SIZE_EXEMPTIONS)
+    reported = " ".join(finding.render() for finding in findings)
+    assert [entry for entry in entries if entry not in reported] == [], "delete these unused entries"
+
+
 def test_savepoints_and_well_formed_logs_are_allowed(tmp_path: Path) -> None:
-    service = "def f(conn):\n    conn.execute('SAVEPOINT a')\n    log.info('widget.saved', widget_id=1)\n"
+    service = (
+        "def f(conn):\n    conn.execute('SAVEPOINT a')\n"
+        "    log.info('widget.saved', widget_id=1, token_id=2, payload_parse_ms=3)\n"
+    )
     assert _messages(tmp_path, {"service.py": service}) == []
 
 

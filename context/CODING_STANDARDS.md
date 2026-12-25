@@ -7,7 +7,7 @@ judgement calls a tool cannot make. If the two disagree, the check is right and 
 | --- | --- |
 | Backend feature layers, layer imports, SQL placement, 1000-line limit, log event names and fields, route paths | `backend/scripts/check_backend_boundaries.py` |
 | Env access, SQLAlchemy, stdlib logging, Pydantic v1, `print` | Ruff `banned-api` and `T20` in `backend/pyproject.toml` |
-| Frontend import boundaries, data loading, modals, native dialogs, second UI or state libraries, identifier labels | `frontend/eslint.config.js` |
+| Frontend import boundaries, direct fetching in effects and components, modals, native dialogs, second UI or state libraries, identifier labels | `frontend/eslint.config.js` |
 | Feature folder shape, 500-line limit, colour, z-index, typography, state colours, DataTable affordances | `frontend/scripts/`, run by `pnpm run check:all` |
 | Dead references, always-loaded text size, licensed file types | `backend/scripts/check_agent_docs.py` |
 

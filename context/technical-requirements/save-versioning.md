@@ -238,8 +238,10 @@ Implementation:
   dirty scope, freeze that scope and show a reload/review banner; v1
   does not attempt field-level merge.
 - **MCP/browser collision policy.** MCP mutating tools share the token
-  issuer's draft and its `draft_etag`, so a stale writer gets 409. There is
-  no edit lease.
+  issuer's draft. Draft mutations check `draft_etag`, so a stale writer gets
+  409. Save checks only the saved version's ETag, and Save As and Discard
+  check none, so each acts on whatever the draft holds at that moment,
+  including newer browser edits. There is no edit lease.
 - **MCP token revocation.** Revocation blocks the token's next request.
   A request that already passed auth may complete atomically; PHN does
   not promise to cancel an in-flight DB transaction. Any follow-up or
@@ -255,10 +257,10 @@ Implementation:
   discard, or wait for an explicit unlock.
 - **Version switch after dirty-draft Save.** When a user chooses Save in
   the dirty-draft prompt before opening another version, the frontend
-  does not switch its current view until the target version body has
-  been fetched successfully. If Save succeeds but the target fetch
-  fails, the user remains on the saved source version in a clean state
-  with a retryable "couldn't open target version" error.
+  must not switch its current view until the target version body has
+  been fetched; if that fetch fails, the user stays on the saved source
+  version with a retryable error. Not built: the view currently switches
+  as soon as Save succeeds.
 - **Whole-draft ETag for table replacement.** `replace_table` is not
   table-scoped concurrency in v1. It consumes and bumps the same
   `draft_etag` as other accepted draft writes. If two clients replace unrelated tables

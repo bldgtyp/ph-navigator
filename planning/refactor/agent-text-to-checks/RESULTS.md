@@ -29,6 +29,11 @@ settings:
 | C | one line: run `make check-static` before you finish | new |
 | D | the shortened text on this branch | new |
 
+In C and D the documentation check was left out of `make check-static`, because the copies omit most of
+`planning/archive/` and C has no documents. Empty stubs stood in for files that other guards look up. The
+harness, session logs and arm snapshots were not kept, so the numbers cannot be recomputed from this
+repository. The code review of this branch later tightened several checks; the runs used the earlier ones.
+
 Each run was a fresh headless Claude Code session given one small task that tempts it to break one
 documented rule. The prompt did not mention the rule. Scripts scored the diffs without using the
 repository's own checks. Runs that differed between arms were then read by hand.
@@ -84,7 +89,7 @@ Mean over the 11 first-round Opus tasks: A $0.86, B $0.68, C $0.72, D $0.70.
 | A tool can check it | Now a check with a fix in its message. Prose removed. |
 | A copy of something the code owns | Replaced by a pointer to the code. |
 | Design decision the code does not show | Kept, stated once. The duplicate-name rule also became a test. It fails on the code that the B and C agents wrote. |
-| Production, licensing, authorization, shared checkout | Kept regardless of these results. The tasks were easy cases and a mistake is expensive. Saving or hard-deleting through production MCP, and pushing a release tag, now also ask for approval in Claude Code. |
+| Production, licensing, authorization, shared checkout | Kept regardless of these results. The tasks were easy cases and a mistake is expensive. Saving or hard-deleting through production MCP, and creating or pushing a release tag in its common forms, now also ask for approval in Claude Code. |
 | UI reminder hook | Removed. D matched A on the hover and dialog tasks without it. |
 
 ## Limits

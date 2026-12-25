@@ -23,6 +23,20 @@ const SHARED_TSX = "src/shared/ui/Planted.tsx";
 
 it.each([
   ["raw fetch", FEATURE_TS, 'export const x = () => fetch("/a");', "Use fetchJson"],
+  ["window.fetch", FEATURE_TS, 'export const x = () => window.fetch("/a");', "Use fetchJson"],
+  [
+    "loading in a React.useEffect",
+    FEATURE_TS,
+    'import * as React from "react";\nimport { fetchJson } from "../../shared/api/client";\nexport function useX() { React.useEffect(() => { void fetchJson("/a"); }, []); }',
+    "TanStack Query hook",
+  ],
+  ["native dialog", FEATURE_TSX, "export const X = () => <dialog open />;", "ModalDialog"],
+  [
+    "ambiguous label through the column builder",
+    FEATURE_TSX,
+    'declare function identifierColumnDef(o: object): object;\nexport const c = identifierColumnDef({ header: "Name" });',
+    "Display Name",
+  ],
   ["native confirm", FEATURE_TS, 'export const x = () => window.confirm("Sure?");', "no-alert"],
   [
     "second HTTP stack",
@@ -86,4 +100,10 @@ it("allows the sanctioned forms", async () => {
     ),
   ).toEqual([]);
   expect(await errorsFor(FEATURE_TSX, 'export const c = { id: "n", header: "Name" };')).toEqual([]);
+  expect(
+    await errorsFor(
+      FEATURE_TSX,
+      'export const X = () => <div role="dialog" aria-modal="false" />;',
+    ),
+  ).toEqual([]);
 });

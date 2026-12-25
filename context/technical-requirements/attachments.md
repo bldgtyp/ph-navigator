@@ -267,8 +267,8 @@ cell write (`save-versioning.md` §8.3). The five invariants:
 
 1. **Bytes are immutable** per `asset_id`. No in-place replacement of
    an asset's content.
-2. **A saved version body is frozen.** Once saved, the `asset_id`
-   strings it references never change.
+2. **Only a save changes the references in a version body.** Save can
+   replace an unlocked version body; a locked one never changes.
 3. **Save As clones the body verbatim.** Cell arrays in the new
    version start as exact copies; no R2 objects duplicated; both
    versions reference the same `asset_id`s.

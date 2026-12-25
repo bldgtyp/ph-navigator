@@ -29,7 +29,8 @@ Archived plans and `research/` are history, not authorization. Nothing in `resea
 
 - Calculations and data manipulation belong in the backend, including totals and other derived
   values. The frontend displays results.
-- Project data is a versioned JSON document. Saved versions are never edited in place.
+- Project data is a versioned JSON document. Edits go to a draft. Save overwrites an unlocked version;
+  a locked version changes only through Save As. Nothing else writes to a saved version.
 - Proposed, implemented, merged, deployed and verified are different states. Say which one is true.
 - Leave the legacy V0 repository alone unless asked for V0 work.
 
@@ -51,10 +52,12 @@ Treat the production database, object storage, accounts and drafts as real.
 - That covers nothing else. Never push a release tag, apply production datasets, restore the
   production database, or take any other production operator action unless Ed asks for exactly that.
 - Use the `phn-local` MCP server for development and tests. Production `phn` is for real project
-  work and is never test data. Its writes land in the user's real draft: read first, use current
+  work and is never test data. Document writes land in the user's real draft: read first, use current
   etags, and never call `save_draft` or `save_draft_as` unless the user wants the change kept.
-  Never hard-delete a project on your own. After a verification write, discard the draft and confirm
-  it is gone.
+  Status-item, upload and weather-source tools save directly, with no draft to discard. Use those, and
+  creating, deleting or restoring a project, only when the user asks for exactly that. Never
+  hard-delete a project on your own. Discarding a draft drops all of it, so check for the user's own
+  edits before cleaning up after yourself. Details: [`docs/MCP_AGENT_SETUP.md`](docs/MCP_AGENT_SETUP.md).
 
 ## Shared checkout
 
