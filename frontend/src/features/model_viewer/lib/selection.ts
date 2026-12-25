@@ -80,18 +80,35 @@ export function lineRenderOrder(
 
 const SAME_SPOT_TOLERANCE_M = 1e-6;
 
+type PointerHit = {
+  distance: number;
+  object: { renderOrder: number; userData: Record<string, unknown> };
+};
+
 /**
- * Orders pointer hits so that, on the same spot, the object drawn on top comes
- * first. R3F keeps mount order there, which need not be the visible one.
+ * Orders pointer hits so that, where duct or pipe lines lie on the same spot, the
+ * one drawn on top comes first. R3F keeps mount order there, which need not be
+ * the visible one. Every other hit keeps its place: R3F already ranked it, with
+ * the camera gizmo ahead of nearer model objects.
  */
-export function topDrawnFirst<Hit extends { distance: number; object: { renderOrder: number } }>(
-  hits: Hit[],
-): Hit[] {
-  return [...hits].sort((a, b) => {
-    const nearer = a.distance - b.distance;
-    if (Math.abs(nearer) > SAME_SPOT_TOLERANCE_M) return nearer;
-    return b.object.renderOrder - a.object.renderOrder;
-  });
+export function topDrawnLineFirst<Hit extends PointerHit>(hits: Hit[]): Hit[] {
+  const ordered: Hit[] = [];
+  for (const hit of hits) {
+    let at = ordered.length;
+    while (at > 0 && isDrawnOverLine(hit, ordered[at - 1])) at -= 1;
+    ordered.splice(at, 0, hit);
+  }
+  return ordered;
+}
+
+function isDrawnOverLine(hit: PointerHit, other: PointerHit | undefined): boolean {
+  return (
+    other !== undefined &&
+    "modelObjectId" in hit.object.userData &&
+    "modelObjectId" in other.object.userData &&
+    Math.abs(hit.distance - other.distance) <= SAME_SPOT_TOLERANCE_M &&
+    hit.object.renderOrder > other.object.renderOrder
+  );
 }
 
 /**

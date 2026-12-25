@@ -17,7 +17,7 @@ import {
   lineRenderOrder,
   pointerPoint,
   resolveLineHighlightTier,
-  topDrawnFirst,
+  topDrawnLineFirst,
   type LineHighlightTier,
   type PointerPoint,
 } from "../lib/selection";
@@ -221,7 +221,7 @@ function useLineRaycastTolerance(): void {
 function usePointerFollowsDrawOrder(): void {
   const setEvents = useThree((state) => state.setEvents);
   useEffect(() => {
-    setEvents({ filter: topDrawnFirst });
+    setEvents({ filter: topDrawnLineFirst });
     return () => setEvents({ filter: undefined });
   }, [setEvents]);
 }

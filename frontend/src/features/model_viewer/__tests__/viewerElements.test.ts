@@ -4,7 +4,7 @@ import {
   isElevatedLineHighlightTier,
   lineRenderOrder,
   resolveLineHighlightTier,
-  topDrawnFirst,
+  topDrawnLineFirst,
 } from "../lib/selection";
 import { buildBuildingModel, type BuildingModel } from "../loaders/building";
 import type { ElementSummary } from "../loaders/lineElements";
@@ -202,13 +202,16 @@ describe("model viewer MEP elements", () => {
     const hit = (id: string, distance: number, renderOrder: number) => ({
       id,
       distance,
-      object: { renderOrder },
+      object: { renderOrder, userData: { modelObjectId: id } },
     });
+    // R3F ranks the camera gizmo first although it is farther along its own ray.
+    const gizmo = { id: "gizmo", distance: 200, object: { renderOrder: 0, userData: {} } };
     const exhaust = hit("exhaust", 10, lineRenderOrder("default", false, 0.5));
     const supply = hit("supply", 10, lineRenderOrder("selectedSoft", false, 0));
     const behind = hit("behind", 12, lineRenderOrder("focused", false, 0));
 
-    expect(topDrawnFirst([exhaust, supply, behind]).map(({ id }) => id)).toEqual([
+    expect(topDrawnLineFirst([gizmo, exhaust, supply, behind]).map(({ id }) => id)).toEqual([
+      "gizmo",
       "supply",
       "exhaust",
       "behind",
