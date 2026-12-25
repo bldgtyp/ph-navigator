@@ -51,8 +51,9 @@ _CACHE_CONTROL = "private, no-cache"
 # version and add the old name to the tuple: each file is then rebuilt on its
 # next read. Keep the older names, as a file may not have been read in between.
 # v2 (#146): every ventilation and hot water system, not one per display name.
-_ARTIFACT_NAME = "model_data.v2.json.gz"
-PREVIOUS_ARTIFACT_NAMES = ("model_data.json.gz",)
+# v3 (#142): context shading stored as a ShadeMesh.
+_ARTIFACT_NAME = "model_data.v3.json.gz"
+PREVIOUS_ARTIFACT_NAMES = ("model_data.v2.json.gz", "model_data.json.gz")
 
 
 def model_data_object_key(asset_id: str) -> str:

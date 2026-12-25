@@ -1,13 +1,13 @@
 import { BufferAttribute, BufferGeometry, Vector3 } from "three";
-import type { Face3D, Mesh3D } from "../types";
+import type { Face3D, Mesh3D, ShadeGeometry } from "../types";
 
 export type GeometryBuildResult = {
   geometry: BufferGeometry;
   vertices: [number, number, number][];
 };
 
-export function geometryFromFace3D(face: Face3D): GeometryBuildResult | null {
-  const mesh = face.mesh ?? meshFromBoundary(face.boundary);
+export function geometryFromFace3D(face: Face3D | ShadeGeometry): GeometryBuildResult | null {
+  const mesh = face.mesh ?? (face.boundary && meshFromBoundary(face.boundary));
   if (!mesh) return null;
 
   const positions: number[] = [];

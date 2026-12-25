@@ -288,7 +288,7 @@ key scheme.
 projects/{project_id}/assets/{asset_id}/file.{ext}          # the file
 projects/{project_id}/assets/{asset_id}/thumb.png           # generated thumbnail
 projects/_orphaned/{project_id}/{asset_id}/{name}           # GC-quarantined
-derived/{asset_id}/model_data.v2.json.gz                    # extracted viewer artifact
+derived/{asset_id}/model_data.v3.json.gz                    # extracted viewer artifact
 ```
 
 #### Derived artifacts — an extraction change does not reach stored files by itself
