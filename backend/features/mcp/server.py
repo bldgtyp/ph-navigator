@@ -779,7 +779,10 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         attachments: list[dict[str, object]],
         ctx: Context,
     ) -> dict[str, object]:
-        """Attach multiple uploaded assets to locked PHN attachment fields."""
+        """Attach multiple uploaded assets to locked PHN attachment fields.
+
+        Requires project:write and asset:write.
+        """
         return tool_bulk_attach(project_id, version_id, attachments, ctx, allow_env_token=allow_env_token)
 
     @mcp.tool()
@@ -789,7 +792,10 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         asset_refs: list[dict[str, object]],
         ctx: Context,
     ) -> dict[str, object]:
-        """Detach multiple uploaded assets from locked PHN attachment fields."""
+        """Detach multiple uploaded assets from locked PHN attachment fields.
+
+        Requires project:write and asset:write.
+        """
         return tool_bulk_detach(project_id, version_id, asset_refs, ctx, allow_env_token=allow_env_token)
 
     @mcp.tool()

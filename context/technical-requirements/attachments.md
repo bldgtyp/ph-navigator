@@ -342,7 +342,8 @@ Codes introduced by this feature:
   shared attachment table adapters before issuing a signed URL. Adapter
   discovery supplies row shape only; it does not authorize new fields.
 - **MCP** never anonymous: project- or user-scoped tokens require `asset:read`
-  / `asset:write`; project access is re-checked through the issuing user and
+  / `asset:write`, and `bulk_attach` / `bulk_detach` also require
+  `project:write`; project access is re-checked through the issuing user and
   all calls are audit-logged.
 - **MIME sniffing on `complete-upload`**: the backend GETs the first
   4–8 KB of the uploaded object from R2 and verifies that the magic

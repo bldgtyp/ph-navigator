@@ -18,7 +18,13 @@ from features.assets.models import (
     DetachAssetRequest,
 )
 from features.assets.routes import get_asset_service as _route_get_asset_service
-from features.mcp.helpers import current_token, parse_uuid, project_access_or_error, validate_model_or_error
+from features.mcp.helpers import (
+    current_token,
+    parse_uuid,
+    project_access_or_error,
+    require_token_scope_or_error,
+    validate_model_or_error,
+)
 from features.mcp.models import (
     McpAssetUploadCompletionResult,
     McpAssetUploadCompletionsEnvelope,
@@ -147,7 +153,8 @@ def tool_bulk_attach(
 ) -> dict[str, object]:
     parsed_project_id = parse_uuid(project_id, "project_id", ctx)
     token = current_token(ctx, allow_env_token)
-    access = project_access_or_error(token, parsed_project_id, "asset:write", ctx)
+    access = project_access_or_error(token, parsed_project_id, "project:write", ctx)
+    require_token_scope_or_error(token, parsed_project_id, "asset:write", ctx)
     service = get_asset_service()
     results: list[dict[str, object]] = []
     for index, item in enumerate(attachments):
@@ -174,7 +181,8 @@ def tool_bulk_detach(
 ) -> dict[str, object]:
     parsed_project_id = parse_uuid(project_id, "project_id", ctx)
     token = current_token(ctx, allow_env_token)
-    access = project_access_or_error(token, parsed_project_id, "asset:write", ctx)
+    access = project_access_or_error(token, parsed_project_id, "project:write", ctx)
+    require_token_scope_or_error(token, parsed_project_id, "asset:write", ctx)
     service = get_asset_service()
     results: list[dict[str, object]] = []
     for index, item in enumerate(asset_refs):
