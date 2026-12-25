@@ -24,28 +24,43 @@ export type LineElementOutput = {
   elements: ElementSummary[];
 };
 
+/**
+ * One viewer ID prefix per drawn element. Identifiers can repeat across systems,
+ * across the supply and exhaust lists, and inside one pipe tree, so each repeat
+ * is numbered (`duct:x`, `duct:x#2`). `identifier` stays the source value.
+ */
+function claimElementKey(usedKeys: Set<string>, base: string): string {
+  let key = base;
+  for (let n = 2; usedKeys.has(key); n += 1) key = `${base}#${n}`;
+  usedKeys.add(key);
+  return key;
+}
+
 export function ductRenderables(
   systems: CombinedModelData["ventilation_systems"],
 ): LineElementOutput {
   const output: LineElementOutput = { lines: [], elements: [] };
+  const usedKeys = new Set<string>();
   for (const system of systems) {
-    addDuctElements(output, system.supply_ducting, "duct-supply");
-    addDuctElements(output, system.exhaust_ducting, "duct-exhaust");
+    addDuctElements(output, usedKeys, system.supply_ducting, "duct-supply");
+    addDuctElements(output, usedKeys, system.exhaust_ducting, "duct-exhaust");
   }
   return output;
 }
 
 function addDuctElements(
   output: LineElementOutput,
+  usedKeys: Set<string>,
   elements: DuctElementModelData[],
   lineStyle: "duct-supply" | "duct-exhaust",
 ): void {
   for (const element of elements) {
+    const elementKey = claimElementKey(usedKeys, `duct:${element.identifier}`);
     const segmentIds: string[] = [];
     // Source dict order is stable display order only; it is not a reliable
     // start-to-end physical path order across exported HBJSON fixtures.
     for (const [segmentKey, segment] of Object.entries(element.segments)) {
-      const id = `duct:${element.identifier}:${segmentKey}`;
+      const id = `${elementKey}:${segmentKey}`;
       segmentIds.push(id);
       const points = pointsFromLineSegment(segment.geometry);
       output.lines.push({
@@ -90,18 +105,19 @@ function addDuctElements(
 
 export function pipeRenderables(systems: HotWaterSystemModelData[]): LineElementOutput {
   const output: LineElementOutput = { lines: [], elements: [] };
+  const usedKeys = new Set<string>();
   for (const system of systems) {
     for (const trunk of Object.values(system.distribution_piping)) {
-      addPipeElement(output, trunk.pipe_element, "distribution");
+      addPipeElement(output, usedKeys, trunk.pipe_element, "distribution");
       for (const branch of Object.values(trunk.branches)) {
-        addPipeElement(output, branch.pipe_element, "distribution");
+        addPipeElement(output, usedKeys, branch.pipe_element, "distribution");
         for (const fixture of Object.values(branch.fixtures)) {
-          addPipeElement(output, fixture, "distribution");
+          addPipeElement(output, usedKeys, fixture, "distribution");
         }
       }
     }
     for (const recirc of Object.values(system.recirc_piping)) {
-      addPipeElement(output, recirc, "recirc");
+      addPipeElement(output, usedKeys, recirc, "recirc");
     }
   }
   return output;
@@ -109,14 +125,16 @@ export function pipeRenderables(systems: HotWaterSystemModelData[]): LineElement
 
 function addPipeElement(
   output: LineElementOutput,
+  usedKeys: Set<string>,
   element: PipeElementModelData,
   pipeKind: "distribution" | "recirc",
 ): void {
+  const elementKey = claimElementKey(usedKeys, `pipe:${pipeKind}:${element.identifier}`);
   const segmentIds: string[] = [];
   // Source dict order is stable display order only; it is not a reliable
   // start-to-end physical path order across exported HBJSON fixtures.
   for (const [segmentKey, segment] of Object.entries(element.segments)) {
-    const id = `pipe:${pipeKind}:${element.identifier}:${segmentKey}`;
+    const id = `${elementKey}:${segmentKey}`;
     segmentIds.push(id);
     const points = pointsFromLineSegment(segment.geometry);
     output.lines.push({

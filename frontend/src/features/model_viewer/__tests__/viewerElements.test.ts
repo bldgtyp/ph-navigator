@@ -2,9 +2,11 @@ import { describe, expect, test } from "vitest";
 import {
   elementIdForSegmentId,
   isElevatedLineHighlightTier,
+  lineRenderOrder,
   resolveLineHighlightTier,
 } from "../lib/selection";
-import { buildBuildingModel } from "../loaders/building";
+import { buildBuildingModel, type BuildingModel } from "../loaders/building";
+import type { ElementSummary } from "../loaders/lineElements";
 import type { CombinedModelData } from "../types";
 
 describe("model viewer MEP elements", () => {
@@ -28,6 +30,60 @@ describe("model viewer MEP elements", () => {
       pipeKind: "recirc",
       segmentIds: ["pipe:recirc:recirc-1:seg-r"],
     });
+  });
+
+  test("two systems that share a duct identifier each keep their own data", () => {
+    const data = mepElementData();
+    const [system] = data.ventilation_systems;
+    if (!system) throw new Error("fixture has no ventilation system");
+    data.ventilation_systems.push({
+      ...system,
+      identifier: "vent-2",
+      supply_ducting: [
+        ductElement("supply-duct", 1, {
+          "seg-a": { ...ductSegment({ p: [0, 9, 0], v: [5, 0, 0] }), diameter: 0.25 },
+        }),
+      ],
+    });
+    const model = buildBuildingModel(data);
+    const [first, second] = elementsWithIdentifier(model, "supply-duct");
+
+    expect([first?.length, second?.length]).toEqual([7, 5]);
+    expect(diameters(model, first)).toEqual([0.16, 0.16]);
+    expect(diameters(model, second)).toEqual([0.25]);
+    expectOnlySelectedIsHighlighted(model, first);
+    expectOnlySelectedIsHighlighted(model, second);
+  });
+
+  // The usual case in real files: one duct listed as supply and exhaust, so the
+  // two differ only by type and lie on the same line.
+  test("one duct identifier in both supply and exhaust gives two elements", () => {
+    const data = mepElementData();
+    const [system] = data.ventilation_systems;
+    const [supply] = system?.supply_ducting ?? [];
+    if (!system || !supply) throw new Error("fixture has no supply duct");
+    system.exhaust_ducting = [{ ...supply, duct_type: 2 }];
+    const model = buildBuildingModel(data);
+    const [first, second] = elementsWithIdentifier(model, "supply-duct");
+
+    expect([first?.ductType, second?.ductType]).toEqual([1, 2]);
+    expectOnlySelectedIsHighlighted(model, first);
+    expectOnlySelectedIsHighlighted(model, second);
+  });
+
+  test("a pipe identifier repeated inside one distribution tree gives two elements", () => {
+    const data = mepElementData();
+    const branch = data.hot_water_systems[0]?.distribution_piping["trunk-1"]?.branches["branch-1"];
+    if (!branch) throw new Error("fixture has no pipe branch");
+    branch.fixtures["fixture-2"] = pipeElement("fixture-1", "Shower", {
+      "seg-p": pipeSegment({ p: [4, 0, 0], v: [0, 0, 6] }),
+    });
+    const model = buildBuildingModel(data);
+    const [first, second] = elementsWithIdentifier(model, "fixture-1");
+
+    expect([first?.display_name, second?.display_name]).toEqual(["Sink", "Shower"]);
+    expectOnlySelectedIsHighlighted(model, first);
+    expectOnlySelectedIsHighlighted(model, second);
   });
 
   test("derives element ids from duct and pipe segment ids", () => {
@@ -97,14 +153,57 @@ describe("model viewer MEP elements", () => {
     },
   );
 
-  test("only selected and focused line tiers render as elevated overlays", () => {
+  test("every highlighted line tier renders as an elevated overlay", () => {
     expect(isElevatedLineHighlightTier("default")).toBe(false);
-    expect(isElevatedLineHighlightTier("hoverElement")).toBe(false);
+    expect(isElevatedLineHighlightTier("hoverElement")).toBe(true);
     expect(isElevatedLineHighlightTier("selectedSoft")).toBe(true);
     expect(isElevatedLineHighlightTier("hoverSegment")).toBe(true);
     expect(isElevatedLineHighlightTier("focused")).toBe(true);
   });
+
+  test("lines on the same spot draw filtered-out, then plain, then hovered, then selected", () => {
+    const orders = [
+      lineRenderOrder("default", true, 0.9),
+      lineRenderOrder("default", false, 0),
+      lineRenderOrder("default", false, 0.5),
+      lineRenderOrder("hoverElement", false, 0),
+      lineRenderOrder("selectedSoft", false, 0),
+    ];
+    expect(orders).toEqual([...orders].sort((a, b) => a - b));
+    expect(new Set(orders).size).toBe(orders.length);
+  });
 });
+
+function elementsWithIdentifier(model: BuildingModel, identifier: string): ElementSummary[] {
+  return [...model.elementsById.values()].filter((element) => element.identifier === identifier);
+}
+
+function diameters(model: BuildingModel, element: ElementSummary | undefined) {
+  return element?.segmentIds.map((id) => {
+    const meta = model.metaById.get(id);
+    return meta?.type === "ductSegmentLine" ? meta.diameter_m : undefined;
+  });
+}
+
+function expectOnlySelectedIsHighlighted(
+  model: BuildingModel,
+  element: ElementSummary | undefined,
+): void {
+  if (!element) throw new Error("element was not built");
+  const highlighted = model.objects
+    .map((object) => object.id)
+    .filter((id) => resolveLineHighlightTier(id, element.id, null, null) !== "default");
+  expect(highlighted).toEqual(element.segmentIds);
+}
+
+function ductElement(
+  identifier: string,
+  duct_type: 1 | 2,
+  segments: Record<string, ReturnType<typeof ductSegment>>,
+) {
+  const length = Object.values(segments).reduce((total, segment) => total + segment.length, 0);
+  return { identifier, display_name: "Duct", duct_type, length, segments };
+}
 
 function mepElementData(): CombinedModelData {
   return {

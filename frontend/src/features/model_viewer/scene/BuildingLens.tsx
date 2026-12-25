@@ -14,6 +14,7 @@ import {
   elementIdForSegmentId,
   isElevatedLineHighlightTier,
   isClickWithinDragTolerance,
+  lineRenderOrder,
   pointerPoint,
   resolveLineHighlightTier,
   type LineHighlightTier,
@@ -47,8 +48,6 @@ const BATCHED_MESH_LENSES = new Set<ModelViewerLens>([
   "floor-areas",
   "site-sun",
 ]);
-const DEFAULT_LINE_RENDER_ORDER = 0;
-const ELEVATED_LINE_RENDER_ORDER = 20;
 
 export function BuildingLens({
   model,
@@ -69,11 +68,16 @@ export function BuildingLens({
   const showGhost = lens !== "building" && lens !== "site-sun";
   const isBatched = BATCHED_MESH_LENSES.has(lens);
   // Only the line lenses (ventilation/hot-water) take the per-object path (D-6).
+  // Where lines lie on the same spot, the last one drawn is visible but the first
+  // one mounted gets the pointer. Mounting in reverse makes them the same line.
   const lineObjects = useMemo(
     () =>
-      model.objects.filter(
-        (object): object is LineRenderable => object.kind === "line" && object.lens === lens,
-      ),
+      model.objects
+        .filter(
+          (object): object is LineRenderable => object.kind === "line" && object.lens === lens,
+        )
+        .map((object, index, lines) => ({ object, stackOrder: index / lines.length }))
+        .reverse(),
     [model.objects, lens],
   );
   const interactive = !measureActive;
@@ -90,10 +94,11 @@ export function BuildingLens({
         <BatchedLens model={model} lens={lens} tokens={tokens} />
       ) : (
         <group name={`${lens}-lens`}>
-          {lineObjects.map((object) => (
+          {lineObjects.map(({ object, stackOrder }) => (
             <LineObject
               key={object.id}
               object={object}
+              stackOrder={stackOrder}
               tokens={tokens}
               interactive={interactive}
               hidden={isHiddenByFilter(object, lens, theme, legendFilter)}
@@ -156,11 +161,13 @@ function GhostBuildingContext({
 
 const LineObject = memo(function LineObject({
   object,
+  stackOrder,
   tokens,
   interactive,
   hidden,
 }: {
   object: LineRenderable;
+  stackOrder: number;
   tokens: ViewerTokens;
   interactive: boolean;
   hidden: boolean;
@@ -180,7 +187,7 @@ const LineObject = memo(function LineObject({
       points={object.points}
       color={hidden ? VIEWER_FILTER_DIM_LINE_COLOR : lineColor(object.lineStyle, tier, tokens)}
       lineWidth={lineWidth(object.lineStyle, live ? tier : "default")}
-      renderOrder={elevated ? ELEVATED_LINE_RENDER_ORDER : DEFAULT_LINE_RENDER_ORDER}
+      renderOrder={lineRenderOrder(live ? tier : "default", hidden, stackOrder)}
       depthTest={!elevated}
       depthWrite={!elevated}
       worldUnits

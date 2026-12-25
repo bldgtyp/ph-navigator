@@ -56,6 +56,32 @@ export function resolveLineHighlightTier(
   return "default";
 }
 
+const HIDDEN_LINE_RENDER_ORDER = -1;
+const LINE_RENDER_ORDER: Record<LineHighlightTier, number> = {
+  default: 0,
+  hoverElement: 10,
+  selectedSoft: 20,
+  hoverSegment: 20,
+  focused: 20,
+};
+
+/**
+ * Draw order for one line; higher draws later, so it wins where two lines lie on
+ * the same spot (one duct listed as supply and exhaust). Filtered-out lines go
+ * under live ones. `stackOrder` (0 to <1) orders lines of the same tier.
+ */
+export function lineRenderOrder(
+  tier: LineHighlightTier,
+  hidden: boolean,
+  stackOrder: number,
+): number {
+  return (hidden ? HIDDEN_LINE_RENDER_ORDER : LINE_RENDER_ORDER[tier]) + stackOrder;
+}
+
+/**
+ * Highlighted lines skip the depth test. They are wider than a plain line on the
+ * same spot, so their depths differ and the plain one would show through.
+ */
 export function isElevatedLineHighlightTier(tier: LineHighlightTier): boolean {
-  return tier === "selectedSoft" || tier === "hoverSegment" || tier === "focused";
+  return tier !== "default";
 }
