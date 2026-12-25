@@ -519,14 +519,25 @@ def _concatenate_meshes(meshes: Iterable[Mesh3D]) -> Mesh3DSchema:
     vertices: list[list[float]] = []
     faces: list[list[int]] = []
     for mesh in meshes:
-        offset = len(vertices)
+        # Indexing a range reads a negative index from the end of this mesh, as ladybug does.
+        joined_index = range(len(vertices), len(vertices) + len(mesh.vertices))
         vertices.extend([point.x, point.y, point.z] for point in mesh.vertices)
-        for first, *others in mesh.faces:
-            faces.extend(
-                [offset + first, offset + second, offset + third]
-                for second, third in zip(others, others[1:], strict=False)
-            )
+        for face in mesh.faces:
+            faces.extend([joined_index[index] for index in triangle] for triangle in _triangles(face, mesh.vertices))
     return Mesh3DSchema(vertices=vertices, faces=faces)
+
+
+def _triangles(face: tuple[int, ...], vertices: tuple[Point3D, ...]) -> list[tuple[int, ...]]:
+    """Split a quad along the diagonal that lies inside it, which matters when it is concave."""
+    if len(face) == 3:
+        return [face]
+    a, b, c, d = face
+    diagonal = vertices[c] - vertices[a]
+    first_normal = (vertices[b] - vertices[a]).cross(diagonal)
+    second_normal = diagonal.cross(vertices[d] - vertices[a])
+    if first_normal.dot(second_normal) < 0:
+        return [(a, b, d), (b, c, d)]
+    return [(a, b, c), (a, c, d)]
 
 
 def _join_mesh_faces(mesh_faces: Iterable[tuple[Point3D, ...]]) -> Mesh3D:

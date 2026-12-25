@@ -33,6 +33,7 @@ from ladybug_geometry.geometry3d.pointvector import Point3D
 
 from features.model_viewer.extraction import (
     ModelParseError,
+    _concatenate_meshes,
     extract_geometry_summary,
     extract_model_data,
     parse_hb_model,
@@ -248,17 +249,38 @@ def _primary_hbjson_with_shade_meshes(*display_names: str, units: str = "Meters"
     return cast(dict[str, Any], json.loads(json.dumps(model.to_dict())))
 
 
-def test_shade_meshes_load_as_one_triangulated_group_per_name(primary_data: CombinedModelDataSchema) -> None:
-    """Issue #142: context shading stored as a ShadeMesh is shown, quads and triangles both."""
-    data = extract_model_data(parse_hb_model(_primary_hbjson_with_shade_meshes("Trees", "Trees", units="Feet")))
+def test_shade_meshes_load_as_one_triangulated_group_per_name() -> None:
+    """Issue #142: a file whose only shading is ShadeMeshes shows it, quads and triangles both."""
+    hbjson = _primary_hbjson_with_shade_meshes("Trees", "Trees", units="Feet")
+    del hbjson["orphaned_shades"]
+    model = parse_hb_model(hbjson)
+    assert not model.shades
+    data = extract_model_data(model)
 
-    assert data.load_summary.shade_groups_extracted == primary_data.load_summary.shade_groups_extracted + 1
-    (trees,) = [group.shades[0] for group in data.shading_elements if group.shades[0].display_name == "Trees"]
-    assert (trees.type, trees.is_detached) == ("ShadeMesh", True)
+    assert data.load_summary.shade_groups_extracted == 1
+    trees = data.shading_elements[0].shades[0]
+    assert (trees.type, trees.display_name, trees.is_detached) == ("ShadeMesh", "Trees", True)
+    assert trees.geometry.boundary is None and trees.geometry.plane is None
     assert trees.geometry.mesh is not None
     assert trees.geometry.mesh.faces == [[0, 1, 2], [0, 2, 3], [1, 4, 2], [5, 6, 7], [5, 7, 8], [6, 9, 7]]
     assert trees.geometry.mesh.vertices[4] == pytest.approx([2, 0, 1])
     assert trees.geometry.mesh.vertices[9] == pytest.approx([12, 0, 1])
+
+
+@pytest.mark.parametrize(
+    ("face", "triangles"),
+    [
+        ((0, 1, 2, 3), [[0, 1, 3], [1, 2, 3]]),  # Concave at 1: the 0-2 diagonal is outside.
+        ((1, 2, 3, 0), [[1, 2, 3], [1, 3, 0]]),
+        ((0, 1, -1), [[0, 1, 3]]),
+    ],
+)
+def test_shade_mesh_faces_stay_inside_their_own_outline(face: tuple[int, ...], triangles: list[list[int]]) -> None:
+    dart = Mesh3D((Point3D(0, 0), Point3D(1, 0.5), Point3D(2, 0), Point3D(1, 2)), (face,))
+
+    assert _concatenate_meshes([dart]).faces == triangles
+    offset_faces = _concatenate_meshes([dart, dart]).faces[len(triangles) :]
+    assert offset_faces == [[4 + index for index in triangle] for triangle in triangles]
 
 
 def test_shade_mesh_joins_the_shades_of_the_same_name(primary_data: CombinedModelDataSchema) -> None:
