@@ -17,6 +17,7 @@ import {
   lineRenderOrder,
   pointerPoint,
   resolveLineHighlightTier,
+  topLineIdAtHit,
   type LineHighlightTier,
   type PointerPoint,
 } from "../lib/selection";
@@ -68,16 +69,13 @@ export function BuildingLens({
   const showGhost = lens !== "building" && lens !== "site-sun";
   const isBatched = BATCHED_MESH_LENSES.has(lens);
   // Only the line lenses (ventilation/hot-water) take the per-object path (D-6).
-  // Where lines lie on the same spot, the last one drawn is visible but the first
-  // one mounted gets the pointer. Mounting in reverse makes them the same line.
   const lineObjects = useMemo(
     () =>
       model.objects
         .filter(
           (object): object is LineRenderable => object.kind === "line" && object.lens === lens,
         )
-        .map((object, index, lines) => ({ object, stackOrder: index / lines.length }))
-        .reverse(),
+        .map((object, index, lines) => ({ object, stackOrder: index / lines.length })),
     [model.objects, lens],
   );
   const interactive = !measureActive;
@@ -198,10 +196,10 @@ const LineObject = memo(function LineObject({
         if (!live) return;
         pointerDown.current = pointerPoint(event);
       }}
-      onPointerOver={(event) => live && handlePointerOver(event, object.id)}
+      onPointerOver={(event) => live && handlePointerOver(event)}
       onPointerOut={(event) => live && handlePointerOut(event)}
-      onClick={(event) => live && selectObject(event, pointerDown.current, object.id)}
-      onDoubleClick={(event) => live && zoomToObject(event, object.id)}
+      onClick={(event) => live && selectObject(event, pointerDown.current)}
+      onDoubleClick={(event) => live && zoomToObject(event)}
       userData={{ modelObjectId: object.id, meta: object.meta }}
     />
   );
@@ -245,10 +243,10 @@ function lineWidth(style: LineRenderable["lineStyle"], tier: LineHighlightTier):
   }
 }
 
-function handlePointerOver(event: ThreeEvent<PointerEvent>, objectId: string): void {
+function handlePointerOver(event: ThreeEvent<PointerEvent>): void {
   event.stopPropagation();
   if (!isPointVisibleForSection(event.point, useModelViewerStore.getState().section)) return;
-  useModelViewerStore.getState().setHoverId(objectId);
+  useModelViewerStore.getState().setHoverId(topLineIdAtHit(event.intersections, event.distance));
 }
 
 function handlePointerOut(event: ThreeEvent<PointerEvent>): void {
@@ -256,24 +254,26 @@ function handlePointerOut(event: ThreeEvent<PointerEvent>): void {
   useModelViewerStore.getState().setHoverId(null);
 }
 
-function selectObject(
-  event: ThreeEvent<MouseEvent>,
-  pointerDown: PointerPoint | null,
-  objectId: string,
-): void {
+function selectObject(event: ThreeEvent<MouseEvent>, pointerDown: PointerPoint | null): void {
   event.stopPropagation();
   if (!isPointVisibleForSection(event.point, useModelViewerStore.getState().section)) return;
   const point = { clientX: event.nativeEvent.clientX, clientY: event.nativeEvent.clientY };
   if (!isClickWithinDragTolerance(pointerDown, point)) return;
-  const elementId = elementIdForSegmentId(objectId) ?? objectId;
-  useModelViewerStore.getState().setSelectionId(elementId);
+  const elementId = elementIdAtHit(event);
+  if (elementId) useModelViewerStore.getState().setSelectionId(elementId);
 }
 
-function zoomToObject(event: ThreeEvent<MouseEvent>, objectId: string): void {
+function elementIdAtHit(event: ThreeEvent<MouseEvent>): string | null {
+  const lineId = topLineIdAtHit(event.intersections, event.distance);
+  return lineId && (elementIdForSegmentId(lineId) ?? lineId);
+}
+
+function zoomToObject(event: ThreeEvent<MouseEvent>): void {
   event.stopPropagation();
   if (!isPointVisibleForSection(event.point, useModelViewerStore.getState().section)) return;
   const store = useModelViewerStore.getState();
-  const elementId = elementIdForSegmentId(objectId) ?? objectId;
+  const elementId = elementIdAtHit(event);
+  if (!elementId) return;
   store.setSelectionId(elementId);
   store.requestCamera("zoomTo", elementId);
 }

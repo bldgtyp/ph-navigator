@@ -4,6 +4,7 @@ import {
   isElevatedLineHighlightTier,
   lineRenderOrder,
   resolveLineHighlightTier,
+  topLineIdAtHit,
 } from "../lib/selection";
 import { buildBuildingModel, type BuildingModel } from "../loaders/building";
 import type { ElementSummary } from "../loaders/lineElements";
@@ -82,6 +83,28 @@ describe("model viewer MEP elements", () => {
     const [first, second] = elementsWithIdentifier(model, "fixture-1");
 
     expect([first?.display_name, second?.display_name]).toEqual(["Sink", "Shower"]);
+    expectOnlySelectedIsHighlighted(model, first);
+    expectOnlySelectedIsHighlighted(model, second);
+  });
+
+  test("two hot water systems that share a pipe identifier each keep their own data", () => {
+    const data = mepElementData();
+    const [system] = data.hot_water_systems;
+    if (!system) throw new Error("fixture has no hot water system");
+    data.hot_water_systems.push({
+      ...system,
+      identifier: "dhw-2",
+      distribution_piping: {},
+      recirc_piping: {
+        "recirc-1": pipeElement("recirc-1", "Recirc 2", {
+          "seg-r": pipeSegment({ p: [8, 0, 0], v: [0, 0, 5] }),
+        }),
+      },
+    });
+    const model = buildBuildingModel(data);
+    const [first, second] = elementsWithIdentifier(model, "recirc-1");
+
+    expect([first?.length, second?.length]).toEqual([2, 5]);
     expectOnlySelectedIsHighlighted(model, first);
     expectOnlySelectedIsHighlighted(model, second);
   });
@@ -172,6 +195,17 @@ describe("model viewer MEP elements", () => {
     expect(orders).toEqual([...orders].sort((a, b) => a - b));
     expect(new Set(orders).size).toBe(orders.length);
   });
+
+  // The supply copy was selected through the legend filter, then the filter was
+  // cleared: it is drawn on top, so the pointer must stay with it.
+  test("the pointer goes to the line drawn on top, not to one behind it", () => {
+    const exhaust = lineHit("duct:x#2:a", 10, lineRenderOrder("default", false, 0.5));
+    const supply = lineHit("duct:x:a", 10, lineRenderOrder("selectedSoft", false, 0));
+    const behind = lineHit("duct:y:a", 12, lineRenderOrder("focused", false, 0));
+
+    expect(topLineIdAtHit([exhaust, supply, behind], 10)).toBe("duct:x:a");
+    expect(topLineIdAtHit([exhaust, behind], 10)).toBe("duct:x#2:a");
+  });
 });
 
 function elementsWithIdentifier(model: BuildingModel, identifier: string): ElementSummary[] {
@@ -203,6 +237,10 @@ function ductElement(
 ) {
   const length = Object.values(segments).reduce((total, segment) => total + segment.length, 0);
   return { identifier, display_name: "Duct", duct_type, length, segments };
+}
+
+function lineHit(modelObjectId: string, distance: number, renderOrder: number) {
+  return { distance, object: { renderOrder, userData: { modelObjectId } } };
 }
 
 function mepElementData(): CombinedModelData {

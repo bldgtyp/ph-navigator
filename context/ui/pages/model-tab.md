@@ -69,7 +69,8 @@ A duct or pipe identifier can repeat: across systems, in the supply and exhaust
 lists, or inside one pipe tree. Each drawn element gets its own viewer ID (repeats
 are numbered, `duct:x#2`), and the inspector still shows the source identifier.
 Repeats often lie on the same line. The one drawn on top answers hover and click;
-filter the legend to reach the one underneath.
+filter the legend to reach a copy of another kind (supply under exhaust). Two copies
+of the same kind on one line cannot be told apart by pointer.
 
 `m` toggles measure, `f` fits, `h` homes, digits pick a lens, `⌘/Ctrl-C`
 copies the selected element's identifier. `Esc` cascades: exit measure →
