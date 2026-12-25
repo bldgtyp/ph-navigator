@@ -91,7 +91,7 @@ The V2 model is already not a classic ORM fit:
 Michael Kennedy's Raw+DC argument maps well to PHN, with one adaptation:
 PHN should use **Raw SQL + Pydantic** rather than Raw SQL + dataclasses.
 Pydantic already owns API payloads, JSON-document validation, table
-slices, repository returns, and MCP results. Adding dataclasses would
+slices, and MCP results. Adding dataclasses would
 create a second typed model layer without adding much value.
 
 A raw-SQL repository layer fits this better than SQLAlchemy ORM entities. It keeps the persistence boundary visible and prevents a second domain model from competing with the Pydantic document model.
@@ -117,40 +117,7 @@ backend/
   alembic/        # migrations (there is no backend/db/ package)
 ```
 
-> **As-built note (2026-06-24).** The DB wiring lives at `backend/database.py`
-> (not `backend/db/connection.py`) and migrations live under `backend/alembic/`.
-
-Repository functions should accept primitive IDs / typed request objects and return Pydantic models or simple scalars. SQL must be parameterized. No f-string SQL with user input.
-
-Example style:
-
-```python
-def get_project_version(conn: Connection, version_id: UUID) -> ProjectVersion:
-    row = conn.execute(
-        """
-        SELECT id, project_id, version_number, body, locked_at
-        FROM project_versions
-        WHERE id = %(version_id)s
-        """,
-        {"version_id": version_id},
-    ).fetchone()
-
-    if row is None:
-        raise ProjectVersionNotFound(version_id)
-
-    return ProjectVersion.model_validate(dict(row))
-```
-
-> **Convention note (2026-06-24 review, superseded — no exceptions remain).**
-> The example shows the repository returning a Pydantic model, but the
-> *prevailing* in-code convention is the opposite: repository functions
-> return raw `dict[str, Any]` / scalars and `model_validate()` happens in
-> the **service** layer. `features/assets/` was the sole exception as of
-> 2026-06-24 (Pydantic-returning repository, boundary file named
-> `schemas.py`); it has since been refactored to the standard shape
-> (`features/assets/models.py`, dict-returning repository). Treat "repo
-> returns dict, service validates" as the norm for all code, with no
-> current exceptions.
+`context/CODING_STANDARDS.md` owns the layer rules, including what a repository returns. SQL must be parameterized. No f-string SQL with user input.
 
 Tradeoffs:
 
@@ -195,7 +162,7 @@ Zustand is the right default for client/UI state:
 
 - active version / active tab / viewer mode;
 - window-builder selection state;
-- dirty-state and queued JSON-Patch ops;
+- dirty-state;
 - R3F viewer UI state.
 
 Use TanStack Query for server-owned state. Use Zustand for local interaction state. Avoid nested React context providers except for narrow UI composition cases.
@@ -311,7 +278,7 @@ Backend:
 
 - Keep calculations and document validation in the backend.
 - Prefer small feature modules with `routes.py`, `models.py`, `service.py`, and `repository.py`.
-- Use Pydantic v2 models as the explicit boundary for API payloads, document bodies, table slices, and repository returns.
+- Use Pydantic v2 models as the explicit boundary for API payloads, document bodies, and table slices.
 - Keep SQL close to the repository function that owns it unless reuse becomes real.
 - Use transactions around save/version/draft operations.
 - Store all physical quantities in SI. Frontend handles IP display and input conversion.

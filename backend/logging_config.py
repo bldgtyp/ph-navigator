@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import socket
 import sys
 from collections.abc import MutableMapping
@@ -13,20 +14,12 @@ from structlog.stdlib import ProcessorFormatter
 
 from config import Settings
 
-_SENSITIVE_KEYS = frozenset(
-    {
-        "password",
-        "passwd",
-        "secret",
-        "token",
-        "authorization",
-        "cookie",
-        "api_key",
-        "bearer",
-        "fernet_key",
-        "client_secret",
-        "private_key",
-    }
+# The last word decides, so `access_token` is masked and `token_id` is not. A session id is the
+# login cookie's value.
+_SENSITIVE_KEY = re.compile(
+    r"(?:^|_)(?:password|password_hash|passwd|secret|token|authorization|cookie|api_key|bearer"
+    r"|fernet_key|private_key|session_id)$",
+    re.IGNORECASE,
 )
 _MAX_STR = 4096
 _configured = False
@@ -136,7 +129,7 @@ def _redact_sensitive(
     event_dict: MutableMapping[str, Any],
 ) -> MutableMapping[str, Any]:
     for key in list(event_dict):
-        if key.lower() in _SENSITIVE_KEYS and event_dict[key] is not None:
+        if _SENSITIVE_KEY.search(key) and event_dict[key] is not None:
             event_dict[key] = "***"
     return event_dict
 

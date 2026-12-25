@@ -1,34 +1,23 @@
-# Frontend — PH-Navigator V2
+# Frontend
 
-Vite + React 19 + TypeScript. Currently a scaffold — real surfaces
-(sign-in, dashboard, project view, catalog, model viewer) land during
-feature work (see `context/USER_STORIES.md`, the relevant
-`context/user-stories/*.md` file, and `context/UI_UX.md`).
-
-## Run
+Vite, React and TypeScript.
 
 ```bash
 cd frontend
-pnpm install             # first time / when pnpm-lock.yaml changes
-pnpm run dev             # Vite dev server on http://localhost:5173
-pnpm test                # Vitest
-pnpm run test:e2e        # Playwright (Vite must be running)
-pnpm run lint            # ESLint
-pnpm run format          # Prettier
+pnpm install          # first time, or when pnpm-lock.yaml changes
+pnpm run dev          # http://localhost:5173, proxies /api to the backend
+pnpm test             # Vitest
+pnpm run lint
+pnpm run check:all    # repository guards in scripts/
+pnpm run format
+pnpm run test:e2e     # Playwright; the dev servers must be running
 ```
 
-Or from the repo root: `make frontend`, `make test-frontend`, `make e2e`.
+From the repo root: `make frontend`, `make test-frontend`, `make e2e`.
 
-## Layout
+- `src/main.tsx` starts the app; `src/app/` holds providers and the router.
+- `src/features/` holds one folder per feature; `src/shared/` holds the API client, hooks and UI.
+- `src/lib/units/` holds unit conversion; `src/styles/` holds the design tokens.
+- `tests/e2e/` holds the Playwright specs.
 
-- `src/main.tsx` — React entrypoint
-- `src/App.tsx` — placeholder root component
-- `tests/setup.ts` — Vitest global setup
-- `tests/e2e/` — Playwright specs
-- `playwright.config.ts` — Playwright runner config
-- `vite.config.ts` — Vite + Vitest config (jsdom)
-- `eslint.config.js`, `.prettierrc.json` — code quality
-
-For interactive verification during development, prefer the Playwright
-MCP server (`.mcp.json` at repo root) over the CLI runner. CLI runner
-is for regression-level coverage.
+Coding rules: `frontend/.instructions.md`. Browser work: `context/USING_A_WEB_BROWSER.md`.

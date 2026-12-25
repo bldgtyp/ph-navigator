@@ -31,6 +31,18 @@ def reset_logging() -> Iterator[None]:
     logging_config._reset_logging_for_tests()
 
 
+def test_redaction_masks_credentials_and_keeps_identifiers() -> None:
+    event = {"access_token": "x", "raw_session_id": "x", "password_hash": "x", "token_id": "t1", "session_idle": 3}
+    redacted = logging_config._redact_sensitive(logging.getLogger(), "info", event)
+    assert redacted == {
+        "access_token": "***",
+        "raw_session_id": "***",
+        "password_hash": "***",
+        "token_id": "t1",
+        "session_idle": 3,
+    }
+
+
 def test_configure_logging_renders_json_with_logger_redaction_and_truncation(monkeypatch: pytest.MonkeyPatch) -> None:
     stream = StringIO()
     monkeypatch.setattr(sys, "stdout", stream)

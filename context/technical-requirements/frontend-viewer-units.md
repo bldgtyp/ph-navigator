@@ -23,8 +23,8 @@ TypeScript / React. Restricted to display + UI/UX.
   in the global header.
 - **Project workspace** (`/projects/{id}/{tab}`) — nine tabs, per the
   live `PROJECT_TABS` roster in `frontend/src/features/projects/lib.ts`:
-  - **Status** (default landing) — project lifecycle / cert
-    milestones (US-Status).
+  - **Overview** (default landing) — project roadmap and documentation
+    progress.
   - **Climate** — project location and weather/climate reference
     datasets.
   - **Apertures** — window/door types, frames, glazing, dimensions,
@@ -74,29 +74,19 @@ Editing flow:
 1. User opens a version → frontend GETs document body and any existing
    draft. If draft exists and differs from body, prompt restore /
    discard.
-2. Each edit appends a guarded JSON-Patch op to a frontend queue.
-3. Queue flushes on debounce (~500ms) as a batched PATCH against
-   `/api/v1/.../draft`. Backend applies to draft.
-4. **No autosave to the version body.** Save / Save As are explicit
+2. Each accepted edit writes to the draft through the endpoints in
+   `api.md` §9.5, guarded by ETags.
+3. **No autosave to the version body.** Save / Save As are explicit
    gestures (§8.2).
-5. `beforeunload` fires a warning if the draft is dirty (unsaved patch
-   ops in the queue or draft differs from version body).
+4. `beforeunload` fires a warning if the draft is dirty.
 
 If a write receives 401 because the session expired, the frontend
-freezes the local patch queue and re-authenticates in place. After
-re-auth it refetches version/draft ETags. Queued patches are retried
-only if both ETags still match; otherwise the user chooses reload
-draft / keep local edits as a new draft attempt / discard. V1 never
-blindly replays stale queued patches.
-
-For BLDGTYP scale (50–500 KB documents), patch-based draft sync is
-sub-100ms latency.
+redirects to sign-in (`SessionExpiryRedirect`). V1 never blindly replays
+stale edits.
 
 ### 11.3 Per-table display
 
-Each table type has a column-config that drives rendering. The catalog
-POC's `phase_5` shadcn-table component (toolbar with sort/filter/group,
-multi-select, copy) is the right base. Per-table columns are declared
+Each table type has a column-config that drives rendering. Per-table columns are declared
 in TS (not user-configurable) — schema flexibility lives in code, not
 runtime.
 
@@ -288,7 +278,6 @@ ambiguity.
 - **REST API request and response bodies** — values in, values out:
   SI. Backend rejects (or coerces with a warning) any value that
   arrives in non-SI units.
-- **JSON-Patch `op.value` fields** — SI.
 - **Catalog tables (Postgres columns)** — SI typed columns.
 - **MCP tool inputs and outputs** — SI. LLMs always work in SI;
   zero unit ambiguity for prompt-driven edits.
@@ -321,7 +310,7 @@ ambiguity.
   `frontend/src/lib/units/` by quantity family (`length`, `thermal`,
   `airflow`, `pressure`, `power`, etc. as needed). APIs should be
   explicit, e.g. `parseLengthToMm`, `formatLengthFromMm`,
-  `formatUValueFromSI`, not "convert any unit to any unit."
+  not "convert any unit to any unit."
 - **V1 precedent / templates.** Use these V1 files as research
   references, not import paths:
   - `../ph-navigator/frontend/src/formatters/Unit.Converter.ts`
@@ -369,11 +358,9 @@ column participate in the SI/IP toggle without inventing a new
 the DataTable consumes them.
 
 - **Closed registry.** `frontend/src/lib/units/numberUnits.ts` exposes
-  `NUMBER_UNIT_TYPES` — `density`, `conductivity`, `specific_heat`,
-  `length`, `area`, `volume` — each with one SI unit, one IP unit, and
-  per-system decimal precision. The same registry is mirrored by the
-  backend; `registry_snapshot` round-trip tests pin the two ends
-  together. No `R/in` in MVP — reciprocal/derived display belongs in a
+  `NUMBER_UNIT_TYPES`: each type pairs SI and IP units. The backend must
+  mirror the registry (`backend/features/project_document/custom_fields.py`).
+  No `R/in` in MVP — reciprocal/derived display belongs in a
   named helper, not the generic conductivity pair.
 - **FieldDef payload.** `FieldDef.numberUnits` is the validated
   `NumberUnitsConfig` (`mode`, `unit_type`, `si_unit`, `ip_unit`,

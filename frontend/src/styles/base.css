@@ -1,4 +1,4 @@
-/* @size-exception: planning/archive/css-structure-discoverability/PRD.md §2
+/* @size-exception: planning/archive/dated/2026-06-14/css-structure-discoverability/PRD.md §2
    Shared component library + page layouts; tracked for a sectioned split (see
    styles/README.md "God-stylesheet split plan"). Element resets are split out
    to reset.css; the <=760px responsive block to base-responsive.css. */

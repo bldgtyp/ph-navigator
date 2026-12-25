@@ -232,7 +232,7 @@ V1 reference screenshot supplied 2026-05-10. Adjusted in V2 to:
 
 Both downloads target the **saved version**, not the draft; if an unsaved draft
 exists they first warn ("…reads the last committed version…"). Read-only
-viewers can still export. See `planning/features/phpp-uvalue-export/`.
+viewers can still export. See `planning/archive/dated/2026-06-24/phpp-uvalue-export/`.
 
 **Layer rendering (US-ENV-4 / US-ENV-5):**
 
@@ -388,7 +388,7 @@ dialog on this page, and are not visible from the dialog components themselves:
   badge indicates the segment's material is sourced from the
   catalog; on drift, an additional `↻` overlay appears (US-
   ENV-11).
-- Save flushes a single JSON-Patch into the draft buffer (V2
+- Save goes through the envelope command endpoint (V2
   cleanup vs V1's 4-PATCH chatter, V1 ref §13.14).
 - **Delete Segment** at bottom-left, red. Disabled with tooltip
   "A layer must have at least one segment" when only one
@@ -553,8 +553,8 @@ them explicitly.
 **Card sort order:**
 
 1. **Pending QA cards first** — `specification_status` of
-   `needed` or `question` — within that group sorted by
-   `naturalSortCompare(name)`.
+   `needed` or `question` — sorted by name
+   within the group (`sortProjectMaterials`).
 2. **Complete cards** — `specification_status == 'complete'`.
 3. **N/A cards** — referenced materials with
    `specification_status == 'na'`, in the lower muted zone.
@@ -567,19 +567,17 @@ them explicitly.
 assembly/material site-photo zones):
 
 - Drop zone activates on dragover (blue dashed border).
-- Multiple files supported; each uploads individually. On
-  per-file failure, a Sonner error toast lists the failed
-  filenames (V2 cleanup vs V1's `console.error` + per-file
-  `alert()`). Successful uploads append to the relevant array
-  via the generic asset upload flow plus a draft JSON-Patch attach.
+- Multiple files supported; each uploads individually. A
+  failed file leaves an error tile in the cell (V2 cleanup vs V1's
+  `console.error` + per-file `alert()`). Successful uploads append to the relevant array
+  via the generic asset upload flow and are attached in the draft.
 - Loading overlay during upload.
 
 **Click a thumbnail → ImageFullViewModal:**
 
 - Single full-size image OR PDF iframe view (`#toolbar=0`
   hides the browser toolbar).
-- "Delete Image" / "Delete Datasheet" button confirms via
-  the Radix-based `ModalDialog` (replaces V1 `window.confirm`) and detaches
+- **Detach** (no confirm dialog; `attachments.md` §A4.6) removes
   the asset from the appropriate array in the active draft
   (project_material's datasheet array OR segment's photo array).
   The uploaded asset remains available to older saved versions

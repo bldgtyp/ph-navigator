@@ -1,4 +1,4 @@
-// @size-exception: planning/features/apertures-glazings-frames-reports/phases/phase-02-wire-and-retire-modal.md
+// @size-exception: planning/archive/dated/2026-06-24/apertures-glazings-frames-reports/phases/phase-02-wire-and-retire-modal.md
 import "../apertures.css";
 import { useEffect, useMemo, useState } from "react";
 import { Filter } from "lucide-react";

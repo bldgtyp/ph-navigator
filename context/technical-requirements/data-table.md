@@ -14,11 +14,6 @@ This is the implementation contract for the shared table primitive used
 by catalog manager pages, project data tables, bookshelf pickers, and
 future grid-style surfaces.
 
-The older top-level `context/DATA_TABLE.md` was removed from active
-context because it was mostly a consolidated catalog-POC record. Keep
-the POC artifacts under `research/` for archaeology; use this file for
-current implementation decisions.
-
 ## Ownership Split
 
 - Product scope and startup-level direction: `context/PRD.md`.
@@ -110,44 +105,10 @@ One typed `FieldDef` drives render, edit, clipboard coercion, sort,
 filter, and aggregation. Avoid scattered field-type conditionals across
 renderers.
 
-```ts
-type FieldDef = {
-  field_key: string;
-  field_type: FieldType;
-  display_name: string;
-  config?: FieldConfig;
-  read_only?: boolean;
-  // Plan-31 Phase 1a — per-attribute lock list. Built-in (feature-
-  // author-declared) seeds carry `built_in: true` plus a `locked`
-  // array naming the attributes the user cannot edit. Defaults to
-  // `["delete", "duplicate"]` for built-ins; user-created custom
-  // fields leave it absent (= fully editable). Not persisted —
-  // derived from feature code at load time so tightening / loosening
-  // locks in code takes effect on next render without rewriting
-  // documents.
-  built_in?: boolean;
-  locked?: ReadonlyArray<FieldLockKey>;
-  optionMutability?: OptionMutability;
-  required?: boolean;
-  description?: string;
-};
-
-type FieldLockKey =
-  | "display_name"
-  | "field_type"
-  | "options"
-  | "default"
-  | "description"
-  | "formula"
-  | "delete"
-  | "duplicate";
-
-type OptionMutability = "editable" | "locked";
-
-type CoerceResult<T> =
-  | { ok: true; value: T | null }
-  | { ok: false; error: string; raw: string };
-```
+The shapes of `FieldDef`, `FieldLockKey` and `OptionMutability` live in
+`frontend/src/shared/ui/data-table/types.ts`. Locks are not persisted: they
+are derived from feature code at load time, so changing them in code takes
+effect on the next render without rewriting documents.
 
 **Lock semantics.** Each `FieldDef` declares which attributes the user
 may *not* edit. The unified field-config modal opens for both built-in
@@ -196,7 +157,8 @@ helper, preserving `built_in`, `custom_field_type`, locks, and other
 schema attributes. `read_only` fields are projection-only for schema
 editing and do not expose the field-config modal.
 
-V2 v1 field types:
+`FieldType` in `frontend/src/shared/ui/data-table/types.ts` lists the field
+types. Requirements for these ones:
 
 | Type | Requirement |
 |---|---|
@@ -204,7 +166,7 @@ V2 v1 field types:
 | `number` | SI or dimensionless numeric value in document. Plain numbers render with `FieldDef.numberPrecision` when configured and have no unit chrome. Optional `numberUnits` config (see "Number with Units" below) wires a single Number field into the global SI/IP toggle without inventing a separate type. |
 | `single_select` | Project-defined options, pill renderer, popover editor, match-or-create paste, sort by option order. |
 | `computed` | Backend-owned read overlay; frontend renders ready/stale/loading/error states and never reimplements PH calculations. |
-| `attachment` | Cell value is `string[]` of `asset_id`s referencing `project_assets` rows (`data-model.md` §6.5). Rendered by `<AttachmentCell>` — mousewheel-scrolled thumbnail strip, fixed cell height, "📎 Drop files here" pill-button in the empty active state, preview modal on double-click, select-and-Delete detach gesture. **Pre-set core fields only in v1** — not in the user-extensible custom-field set; the roster of attachment-capable cells lives in `attachments.md` §A2. **Clipboard semantics in v1: copy/paste of attachment cells is disabled.** Fill propagates the array verbatim within the same column. Aggregations: Count, Count Unique. Sort: by array length. Filter: `is_empty`, `is_not_empty`, `count_gte`, `count_lte`. **No** schema-mutation menu entries — `addField` / `deleteField` / `changeType` / `setFormula` do not apply. Write paths reject asset ids that are missing, pending/failed, cross-project, invalid for the field policy, or over the field's max-count. Full UX contract: `attachments.md`. |
+| `attachment` | Cell value is `string[]` of `asset_id`s referencing `project_assets` rows (`data-model.md` §6.5). Rendered by `<AttachmentCell>` — UX contract: `attachments.md`. **Pre-set core fields only in v1** — not in the user-extensible custom-field set; the roster of attachment-capable cells lives in `attachments.md` §A2. Copying a range exports the asset ids as text. The generic fill planner reads that same text, so array-preserving fill is not supported. No filter operators and no aggregations. **No** schema-mutation menu entries — `addField` / `deleteField` / `changeType` / `setFormula` do not apply. Write paths reject asset ids that are missing, pending/failed, cross-project, invalid for the field policy, or over the field's max-count. |
 | `color` | User-authorable nullable color field stored as normalized `#rrggbb` hex. Editor exposes native color picker plus hex/RGB/CMYK inputs; short hex is accepted by frontend input and expanded before write. Filter: `is`, `is_not`, `is_empty`, `is_not_empty`. Aggregations: Count, Count Unique. Sort/group by stored hex. Does not drive row tinting or app view-state coloring. |
 | `linked_record` | Cell value is an ordered `string[]` of target row ids. Pills resolve labels through consumer-supplied target-table data and open the target record in the standard same-page row modal when active, preserving the current table/route for AirTable parity. Group headers, sort comparison, and filter choices use those same resolved labels while persisted view rules and group path keys retain target row ids. Cross-route `?focus=<row_id>` deep links remain allowed for explicit navigation flows, but linked chips should not navigate by default. |
 
@@ -237,13 +199,10 @@ Hot Water Tanks, with per-table option namespaces
 currently expose it (Pumps, Fans, Hot Water Heaters), and Pydantic row
 validators enforce `phase in {1, 3}` wherever the column exists.
 
-A built-in cross-table `status` single-select rides on twelve DataTables.
-The rule is **Datasheet-driven**: every DataTable-backed table that carries
-a `Datasheet` field gets `status` — Pumps, Fans, Hot Water Heaters, Hot
-Water Tanks, Electric Heaters, Appliances, Ventilators, and all four Heat
-Pump leaves (Outdoor/Indoor **Equipment** and Outdoor/Indoor **Units**).
-Thermal Bridges is the lone exception — it carries `status` *without* a
-Datasheet (pure dashboard accounting). Rooms and Space Types stay out.
+A built-in cross-table `status` single-select rides on every table in
+`STATUS_TABLE_NAMES`. The rule is **Datasheet-driven**: a DataTable-backed
+table that carries a `Datasheet` field gets `status`. Rooms and Space Types
+stay out.
 Unlike `inside_outside`/`device_type`, its value
 is **not** a typed column: it lives in `row.custom_values["status"]`, and
 its option list is namespaced `<table_label>.status` (e.g. `pumps.status`,
@@ -410,14 +369,14 @@ Implement the shared UX contract from `context/UI_UX.md` §1.7:
 - TSV paste with rectangle planning and optional row append;
 - fill handle with cyclic repeat, not pattern detection;
 - semantic undo/redo per gesture;
-- stacked toolbar for hide/filter/group/sort/color;
+- stacked toolbar for hide/filter/group/sort;
 - group accordion with per-column aggregations;
 - tinting for filtered, sorted, and grouped columns;
 - read-only mode where local sort/filter/group and copy still work.
 
 Paste works regardless of group / filter / sort — it resolves against the
 same view-resolved visible rows copy and the fill handle use, so no view
-transform disables it. Column overflow is dropped with a toast; row overflow
+transform disables it. Column overflow is dropped; row overflow
 opens a truncate / add rows / cancel modal when row creation is allowed. The
 add-rows path appends backing rows at table end; under active group / sort /
 filter those new rows may land outside the current visible view after save.
@@ -487,7 +446,7 @@ The legacy `WriteOp.fieldDefMutation` shape was renamed to
 `WriteOp.schemaMutation` (plan-15 phase 2.4) and now carries a
 `variant` discriminant: `"typed"` is the current custom-field pipeline
 (`FieldSchemaMutation`, POSTs to `/custom-fields:mutate`); `"legacyOptions"`
-is the single-select option editor (`FieldEditorPopover`), which still
+is the single-select option editor, which still
 rides the whole-table replace path with the legacy `before` / `after` /
 `cellWrites` slots until a future phase splits it into its own
 `editOptions` mutation kind.
@@ -577,18 +536,7 @@ Rules:
 
 Store plain user-intent state and derive TanStack shapes from it.
 
-```ts
-type ViewState = {
-  filter: FilterCondition[];
-  sort: SortRule[];
-  group: GroupRule[];
-  aggregations: Record<string, AggregationKind>;
-  columnOrder: string[];
-  columnWidths: Record<string, number>;
-  hiddenColumns: string[];
-  expandedGroups: Record<string, boolean>;
-};
-```
+`ViewState` lives in `frontend/src/shared/ui/data-table/types.ts`.
 
 Rules:
 
@@ -705,9 +653,6 @@ Rules:
   column has an ordinary column id, so its persisted sort rules and
   widths flow through `sanitizeViewStateForSchema`'s generic
   `columnIds` set with no reserved-key whitelist.
-- **Heat-pump sub-tables are not yet on the shared grid** (they join in
-  the data-table-consolidation refactor); they flag no `isIdentifier`
-  column and show no pinned Display Name or warning chip in the interim.
 
 See `planning/archive/dated/2026-06-17/record-identity-model/PRD.md` for the full
 identity contract, and
@@ -789,8 +734,8 @@ group / order / hidden columns (plan 09).
   cell's accessor (or `DataTableColumnDef.measureText` override),
   clamped to `[minWidth, maxWidth]`.
 - **Tail "+" cell.** A 42 px cell sits at the right edge of every
-  header / data / summary row. v1 is `aria-disabled`; the future
-  "add field" feature only needs to add behavior, not layout.
+  header / data / summary row. The header cell adds a field when the
+  consumer supplies the handler and is `aria-disabled` otherwise.
 - **Persistence corollary.** `sanitizeViewStateForSchema` drops widths
   whose column id is no longer present in the schema. The rename from
   `width` → `defaultWidth` shipped without a back-compat shim — it
@@ -947,7 +892,5 @@ Run policy (see the feature `PLAN.md` "Validation Policy"):
 - Named/shareable table views.
 - Dark-mode tint palette.
 - Row-height presets and per-cell wrap toggle.
-- Catalog-manager view-state persistence (column widths persist for
-  project-document tables only; catalog tables resize locally).
 - Auto-fit / "distribute remaining width" toolbar action.
 - Keyboard-driven column resize (mouse / touch / pen only in v1).

@@ -17,15 +17,13 @@ locally. Set `CLIMATE_SOURCE_DIR` to point the pipeline at a tree elsewhere.
 
 The **PHI/PHPP 10.6** library is a single licensed `.xlsx` workbook (the
 embedded `Climate`-worksheet library), not a tree of files; Ed's gitignored
-copy lives at
-`planning/archive/climate/example_data/phi_phpp_10_6_climate_data/`. The process
-step finds the `.xlsx` under whatever `--src` directory it is given.
+copy lives in a gitignored local folder. The process step finds the `.xlsx` under whatever `--src` directory it is given.
 
 ## Two-stage pipeline (process → seed)
 
 The seed no longer parses raw files at seed time. Source-of-truth is the
 private object store (MinIO local / Cloudflare R2 prod); see
-`planning/archive/climate-reference-data-seeding/` for the design.
+`planning/archive/dated/2026-06-15/climate-reference-data-seeding/` for the design.
 
 1. **Process (admin, rare).** Parse a raw tree into a standardized
    `dataset.json` bundle and upload it to the object store:

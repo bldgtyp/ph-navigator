@@ -4,6 +4,12 @@
   "license": "AGPL-3.0-or-later",
   "version": "0.1.0",
   "packageManager": "pnpm@10.33.0",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "onFail": "error"
+    }
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

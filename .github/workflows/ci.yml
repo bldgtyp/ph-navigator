@@ -51,6 +51,10 @@ jobs:
         run: uv run ruff format --check .
       - name: Ruff
         run: uv run ruff check .
+      - name: Backend boundaries
+        run: uv run python -m scripts.check_backend_boundaries
+      - name: Agent docs
+        run: uv run python -m scripts.check_agent_docs
       - name: Ty
         run: uv run ty check
       - name: Migrate

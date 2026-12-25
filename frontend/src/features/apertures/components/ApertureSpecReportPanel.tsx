@@ -1,4 +1,4 @@
-// @size-exception: planning/features/apertures-glazings-frames-reports/phases/phase-02-wire-and-retire-modal.md
+// @size-exception: planning/archive/dated/2026-06-24/apertures-glazings-frames-reports/phases/phase-02-wire-and-retire-modal.md
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowDownAZ, ArrowUpAZ, Group, X } from "lucide-react";
 import {
@@ -586,6 +586,7 @@ function ApertureUseSitesDrawer({
       <aside
         className="aperture-use-sites-drawer"
         role="dialog"
+        // eslint-disable-next-line no-restricted-syntax -- a side drawer, which ModalDialog does not cover.
         aria-modal="true"
         aria-labelledby="aperture-use-sites-drawer-title"
         onClick={(event) => event.stopPropagation()}

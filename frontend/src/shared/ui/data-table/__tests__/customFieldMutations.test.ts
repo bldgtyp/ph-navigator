@@ -1,4 +1,4 @@
-// @size-exception: planning/features/record-linking/phases/phase-01-link-values.md
+// @size-exception: planning/archive/dated/2026-06-09/record-linking/phases/phase-01-link-values.md
 import { describe, expect, test } from "vitest";
 
 import type { CustomFieldDef } from "../hooks/useTableSchema";

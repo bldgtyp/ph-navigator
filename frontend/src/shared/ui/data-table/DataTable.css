@@ -1,4 +1,4 @@
-/* @size-exception: planning/archive/css-structure-discoverability/PRD.md §2
+/* @size-exception: planning/archive/dated/2026-06-14/css-structure-discoverability/PRD.md §2
    The DataTable grid stylesheet. Tightly coupled to the grid DOM; a sectioned
    split is planned, not yet landed (see styles/README.md). */
 .data-table-wrap {

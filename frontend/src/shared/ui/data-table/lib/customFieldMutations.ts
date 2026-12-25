@@ -1,4 +1,4 @@
-// @size-exception: planning/features/record-linking/phases/phase-01-link-values.md
+// @size-exception: planning/archive/dated/2026-06-09/record-linking/phases/phase-01-link-values.md
 // Builders are the single chokepoint where the wire shape is
 // constructed and inline preflight runs. The union mirrors
 // `backend/features/project_document/schema_mutations.py` — fields

@@ -1,4 +1,4 @@
-// @size-exception: planning/features/record-linking/phases/phase-01-link-values.md
+// @size-exception: planning/archive/dated/2026-06-09/record-linking/phases/phase-01-link-values.md
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import { DataTable } from "../DataTable";

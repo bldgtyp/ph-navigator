@@ -6,11 +6,8 @@
 # 2.4 Project workspace (`/projects/{project_id}/{tab}`)
 
 **Purpose:** One project's home. Workspace structure started from the V1
-mental model the user already had and has since grown: Status / Climate /
-Apertures / Envelope / Spaces / Equipment / Thermal Bridges / Model /
-Documentation
-(current tab set — see `frontend/src/features/projects/lib.ts`'s
-`PROJECT_TABS`; matches `../../UI_UX.md` §1's tab list).
+mental model the user already had and has since grown; `PROJECT_TABS` in
+`frontend/src/features/projects/lib.ts` is the current tab set.
 
 **Default landing:** `/projects/{id}/overview` (the Overview tab). Legacy
 `/projects/{id}/status/*` routes redirect while preserving suffix, search, and hash.

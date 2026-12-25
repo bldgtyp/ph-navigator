@@ -54,6 +54,8 @@ testpaths = ["tests"]
 # --cov-report=term-missing`). It adds ~13% wall time and shouldn't gate
 # every dev/CI run. See planning/code-reviews/2026-06-08/backend-test-suite-speedup.md.
 addopts = ""
+# Pydantic v1 idioms (.dict(), parse_obj, class Config) fail the suite instead of relying on review.
+filterwarnings = ["error::pydantic.warnings.PydanticDeprecatedSince20"]
 markers = [
     "hillandale: heavyweight 52 MB scale-fixture tests (CI runs them; skip locally with -m 'not hillandale')",
 ]
@@ -63,10 +65,32 @@ line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
+select = ["E", "F", "I", "B", "UP", "T20", "TID251"]
+
+# Each ban replaces a sentence in the agent docs; the message is where an agent now meets the rule.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.getenv".msg = "Add a field to Settings in config.py and read `settings.<field>`; config.py is the only env reader."
+"os.environ".msg = "Add a field to Settings in config.py and read `settings.<field>`; config.py is the only env reader."
+"sqlalchemy".msg = "App code uses raw parameterized SQL in repository.py; SQLAlchemy is for Alembic migrations only."
+"logging.getLogger".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
+"logging.debug".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
+"logging.info".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
+"logging.warning".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
+"logging.error".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
+"logging.exception".msg = "Use `log = structlog.get_logger(__name__)` so request_id binding and redaction apply."
+"loguru".msg = "Use structlog; loguru replaces the root logger that uvicorn and Alembic share."
+"pydantic.v1".msg = "Pydantic v2 only: import from pydantic."
+"pydantic.validator".msg = "Pydantic v2 only: use field_validator."
+"pydantic.root_validator".msg = "Pydantic v2 only: use model_validator."
 
 [tool.ruff.lint.per-file-ignores]
 "alembic/versions/*" = ["E501"]
+"alembic/**" = ["TID251"]
+"logging_config.py" = ["TID251"]
+# Operator CLIs and tests run outside the app process: they print and set env vars.
+"scripts/**" = ["T20", "TID251"]
+"tests/**" = ["T20", "TID251"]
+"features/climate/{processing,seeding}.py" = ["T20"]
 
 [tool.ty.environment]
 python-version = "3.11"

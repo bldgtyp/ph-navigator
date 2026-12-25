@@ -101,8 +101,8 @@ A direct corollary, and the reason the object store exists at all
 > data, manufacturer datasheets, project PHI/Phius/PHPP/WUFI artifacts).
 > Licensed and project-private bytes therefore live **only** in the private
 > object store — never in git, never inline in a public-readable API field.
-> (This is the storage-side expression of the repo-root CLAUDE.md "This repo
-> is public" hard rule.)
+> (This is the storage-side expression of the repo-root `AGENTS.md` rule that
+> this repository is public.)
 
 ---
 
@@ -129,7 +129,7 @@ on top since; see `backend/alembic/versions/` for the current chain):
 ### Projects & lifecycle (metadata only — content is class ②)
 | Table | Holds | Notes |
 |---|---|---|
-| `projects` | name, `bt_number` (unique), `cert_programs[]`, `owner_id`, `team_id`, `active_version_id`, denormalized `last_saved_at`, soft-delete + `hard_delete_after` | `owner_id` is a dashboard concept, **not** an ACL. `team_id` (2026-06-27, nullable, no FK yet) reserves tenancy; `NULL` = legacy/bldgtyp-internal project. |
+| `projects` | name, `bt_number` (unique among live rows), `cert_programs[]`, `owner_id`, `team_id`, `active_version_id`, denormalized `last_saved_at`, soft-delete + `hard_delete_after` | `owner_id` drives the dashboard and, for signed-in users without `projects.access.all`, which projects they can reach. `team_id` (2026-06-27, nullable, no FK yet) reserves tenancy; `NULL` = legacy/bldgtyp-internal project. |
 | `project_status_items` | lifecycle checklist (`todo`/`done`/`na`), fractional `order_index` | Intentionally outside the document body — status is "where is this project," not a versioned model property. |
 | `user_project_preferences` | per-user pin/order on the dashboard | personal, so not on `projects`. |
 | `mcp_tokens` | project- and user-scoped LLM bearer tokens, **hashed** (`token_hash`), `scopes[]`, revocable | `project_id IS NULL` means user-scoped; plaintext token never stored. |
@@ -142,6 +142,8 @@ on top since; see `backend/alembic/versions/` for the current chain):
 | `catalog_frame_types` | window frame PH performance | Includes the built-in default frame row. |
 | `catalog_glazing_types` | glazing U/g performance | Includes the built-in default glass row. |
 | `catalog_field_options` | per-field single-select vocabularies for the catalogs above | Baseline-seeded for frame-types and glazing-types. Keyed `(catalog_table, field_key, option_id)`; case-insensitive unique label index. |
+| `catalog_option_jobs` | background jobs that cascade a catalog option change into projects | At most one active job per catalog table. |
+| `catalog_option_job_projects` | per-project progress of an option job | Primary key `(job_id, project_id)`. |
 
 Catalog PK ids are AirTable-shaped (`rec` + 14 base62 chars) so a row is
 portable across databases via JSON import/export. **Catalog picks are *copied*
@@ -186,7 +188,8 @@ built-in default by **id** (`recPHNDefFrame001` / `recPHNDefGlazng01`), not name
 ### Per-user UI state
 | Table | Holds | Notes |
 |---|---|---|
-| `user_table_views` | DataTable column widths/filters/sort per `(user, project, table)`; `view_state` JSONB (≤64 KiB) | **Hard-deleted** (a cache — no audit value), unlike everything else, which soft-deletes. |
+| `user_table_views` | DataTable column widths/filters/sort per `(user, project, table)`; `view_state` JSONB (≤64 KiB) | **Hard-deleted** (a cache — no audit value). |
+| `user_sidebar_views` | sidebar view state per `(user, project, view_key)`; `view_state` JSONB | Hard-deleted, like `user_table_views`. |
 
 > **Note on the JSONB columns above.** Several relational rows carry a JSONB
 > column (`details`, `metadata`, `data`, `geodata_provenance`, `view_state`).
@@ -226,14 +229,14 @@ projects.active_version_id ──▶ project_versions (id, project_id,
 
 ### 3.2 Lifecycle — "immutable-by-version"
 
-The CLAUDE.md shorthand is *"versioned, immutable-by-discipline saves."* In
+The shorthand is *"versioned, immutable-by-discipline saves."* In
 code the unit of immutability is the **version**, not a separately-stored
 discipline partition:
 
 - `project_versions.body` is written **only** by the version-save service, in
   one transaction. Edits never mutate a saved body in place.
 - Live editing flows into a **per-user draft** (`project_version_drafts`,
-  one per `(version_id, user_id)`), created lazily on the first JSON-Patch op.
+  one per `(version_id, user_id)`), created lazily on the first accepted write.
   Drafts are crash-recovery WIP, **not** versions — they don't appear in
   version lists or diffs.
 - **Save** overwrites the active version's body from the draft and deletes the

@@ -48,7 +48,7 @@ versions are rejected with HTTP 409 (`viewer_read_only`,
 
 ## Command list
 
-30 command kinds, grouped by domain. JSON shapes live in
+Command kinds, grouped by domain. JSON shapes live in
 `backend/features/envelope/models.py`; the table below cites the model
 class name. The dispatch registry is
 `backend/features/envelope/commands/registry.py`.

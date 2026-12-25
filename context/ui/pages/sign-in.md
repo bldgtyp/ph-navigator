@@ -10,16 +10,9 @@
 **Layout:** Single centered card on a neutral background. Card width
 ~400 px max.
 
-**Content (top to bottom):**
-- PH-Nav logo, larger than in the header. Visual anchor.
-- Title: "Sign in to PH-Navigator".
-- Email input (autocomplete `email`).
-- Password input (autocomplete `current-password`, with show/hide eye
-  toggle).
-- "Sign in" primary button (full-width).
-- Below the button, small text: "Trouble signing in? Contact Ed." (no
-  self-serve forgot-password in v1; admin reset only).
-- No social login buttons. No "create account" link.
+**Content:** `SignInPage.tsx` and `SignInForm.tsx`; the title is "Sign in".
+No social login buttons, no "create account" link, and no self-serve
+forgot-password in v1 (admin reset only).
 
 **Behavior:**
 - On load, focus the email input.

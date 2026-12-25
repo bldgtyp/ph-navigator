@@ -107,5 +107,46 @@ if (violations.length > 0) {
   for (const violation of violations) {
     console.error(`  ${violation}`);
   }
+}
+
+// Pass 3 — context/DESIGN_SYSTEM.md is uploaded to outside design tools as a stand-in for the CSS,
+// so a token it names must exist and a literal it prints must be the value that renders.
+const DESIGN_DOC = path.resolve(FRONTEND_ROOT, "..", "context", "DESIGN_SYSTEM.md");
+const tokenValues = new Map();
+for (const file of [BRAND_TOKENS_FILE, path.join(SRC_ROOT, "styles", "tokens.css")]) {
+  const text = fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const inThisFile = new Set();
+  for (const [, name, value] of text.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+    if (inThisFile.has(name)) continue; // later blocks in one file are the dark theme
+    inThisFile.add(name);
+    tokenValues.set(name, value.trim());
+  }
+}
+const normalize = (value) => value.toLowerCase().replace(/\s+/g, "").replace(/rem$/, "");
+const docProblems = [];
+fs.readFileSync(DESIGN_DOC, "utf8")
+  .split("\n")
+  .forEach((line, index) => {
+    for (const [, name] of line.matchAll(/`(--[a-z][\w-]*\w)`/g)) {
+      if (!defined.has(name) && name !== "--token") {
+        docProblems.push(`${index + 1}: ${name} is not defined in any stylesheet`);
+      }
+    }
+    const row = /^\|(?:[^|]*\|)?\s*`(--[\w-]+)`\s*\|\s*`?(#[0-9a-f]+|rgb\([^)]*\)|\d[\d.]*)`?/i.exec(line);
+    const actual = row && tokenValues.get(row[1]);
+    if (actual && Number(normalize(actual)) !== Number(normalize(row[2]))) {
+      if (normalize(actual) !== normalize(row[2])) {
+        docProblems.push(`${index + 1}: ${row[1]} is ${actual}, not ${row[2]}`);
+      }
+    }
+  });
+if (docProblems.length > 0) {
+  console.error("context/DESIGN_SYSTEM.md disagrees with the token CSS; correct the document:");
+  for (const problem of docProblems) {
+    console.error(`  DESIGN_SYSTEM.md:${problem}`);
+  }
+}
+
+if (violations.length > 0 || docProblems.length > 0) {
   process.exit(1);
 }

@@ -154,7 +154,7 @@ while it runs.
 Installs is the project library of **window-install Ψ types**
 (`aperture_install_types`), the per-edge installation-junction psi-values
 (aperture-psi-install feature). It is a standard DataTable page (TB-style
-seeded FieldDefs) with Name, Ψ-install, Source, Report (Flixo/THERM PDF
+seeded FieldDefs) with Tag, Display Name, Ψ-install, Source, Report (Flixo/THERM PDF
 attachments via `pdf_report_asset_ids`), Datasheet/Site Photos evidence, and
 Status columns. Every project carries a seeded, undeletable **Default** row —
 program-aware (Phius 0.052 / PHI 0.04 W/m·K) at project creation; deleting any

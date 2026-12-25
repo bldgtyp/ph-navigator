@@ -32,7 +32,6 @@ start is cheap.
 | **Draft writes** | LLM writes use semantic command tools or whole-table `replace_table`, guarded by draft/version etags. |
 | **OpenAPI spec** | LLM tools can introspect the API. |
 | **Structured errors** | Validation errors include JSON Pointer paths and machine-readable codes. |
-| **Idempotency keys** | LLM retries don't double-apply. |
 | **Hand-written context docs** | `context/` folder targeted at LLMs (see §10.4). |
 | **MCP server** | First-class tool surface for Claude clients. |
 
@@ -60,7 +59,8 @@ Every call is attributed to the issuing user and re-checks that user's current
 project reach. Project tokens add their fixed project boundary. Write-capable
 tokens include `project:read` plus `project:write`; read-only scopes cannot call
 mutating tools. Creating a project additionally needs the opt-in,
-user-token-only `project:create` scope (see `context/mcp.md`). Mutating tools obey the MCP/browser edit-lease rules in §8.5.
+user-token-only `project:create` scope (see `context/mcp.md`). Mutating tools
+follow the ETag rules in `save-versioning.md` §8.5.
 The installed client workflow, project-folder marker, and `phn-local` versus
 production `phn` setup are documented in `docs/MCP_AGENT_SETUP.md`.
 
@@ -73,30 +73,24 @@ requirements.
 
 Custom-field MCP rules:
 
-- Cell writes to custom fields go through the existing `patch_draft` /
-  table-row tools unchanged — no new write surface is needed for
-  values. Only schema mutation gets dedicated tools.
-- Each schema-mutation tool requires `project:write` and the same
-  draft-edit-lease semantics as browser writes (§8.5). The token's
+- Cell writes to custom fields go through `replace_table` — no
+  separate write surface is needed for values. Only schema mutation
+  gets dedicated tools.
+- Each schema-mutation tool requires `project:write` and follows
+  the same draft ETag rules as browser writes (`save-versioning.md` §8.5). The token's
   user id is the `created_by` for added/duplicated fields.
-- Structured error codes the Phase 2 implementation must return
-  (mapped onto the common error envelope described in §10.3):
-  `custom_field_duplicate_name`, `custom_field_stale_schema_fingerprint`,
-  `custom_field_invalid_field_id`, `custom_field_illegal_type_conversion`,
-  `custom_field_formula_parse_error`, `custom_field_formula_cycle`, and
-  `custom_field_schema_write_unauthorized`.
+- Structured `custom_field_*` error codes are raised in
+  `backend/features/project_document/`. A write without the
+  required scope is rejected with `mcp_scope_insufficient`.
 - Custom-field schema mutations are validated immediately on accept,
   not deferred to Save; the draft never accumulates malformed
   custom-field state. See `save-versioning.md` §8.3.
 
 Tools return Pydantic-validated structured results.
 
-MCP and REST share one structured-error baseline, but V2 planning does
-not predefine an exhaustive error taxonomy. Before the first MCP write
-tool ships, the backend must have a common error envelope with at least
-`code`, `message`, `request_id`, and a coarse `recoverability` value.
-Route/tool-specific `details`, `next_action` hints, and final code names
-are defined as the implementation lands. MCP tools should return
+REST errors use `ErrorEnvelope` (`backend/features/shared/errors.py`). MCP
+errors use `McpStructuredError` (`backend/features/mcp/models.py`), which adds
+a coarse `recoverability` value. MCP tools should return
 recoverable domain failures in this structured shape where the protocol
 allows; reserve hard protocol/runtime failures for malformed tool calls,
 unhandled server errors, or infrastructure failure.
@@ -109,9 +103,9 @@ structured error content if the SDK exposes a cleaner stable hook before
 the TB-17 write path ships.
 
 Browser behavior for MCP failures follows the same minimal rule set:
-release any MCP edit lease, preserve local browser edits, keep the
-browser from silently applying failed/partial MCP state, and surface a
-concise banner or toast with the request id when the open project/draft
+preserve local browser edits, keep the browser from
+silently applying failed/partial MCP state, and surface a
+concise banner with the request id when the open project/draft
 was affected.
 
 **Backlog / not yet built.** `query_table` does not exist in the shipped
@@ -182,8 +176,7 @@ that for the current file tree and reading order rather than
 maintaining a second copy in this doc.
 
 Runtime JSON Schemas are served from `/api/v1/schemas/...` and OpenAPI from
-`/api/v1/openapi.json`; static schema snapshots under `context/schemas/`
-can be added later if CI starts checking committed generated artifacts.
+`/api/v1/openapi.json`.
 
 ### 10.5 Schema versioning — open-old-projects safety
 
@@ -191,8 +184,8 @@ can be added later if CI starts checking committed generated artifacts.
 when it was saved must remain openable forever. No production release
 ships if it breaks reads of any prior document `schema_version`.
 
-**Current state.** `CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION` is `8`
-(`backend/features/project_document/document.py`) and has bumped
+**Current state.** `CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION`
+(`backend/features/project_document/document.py`) has bumped
 several times since the pre-launch baseline. Every bump uses the
 project-document upgrade lane: a read-time forward-only shim chain
 (live — see `save-versioning.md`), committed fixtures, an audit CLI

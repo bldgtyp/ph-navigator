@@ -354,11 +354,10 @@ instead of re-entering variables by hand:
    `render.yaml`, creates the Postgres, and wires `DATABASE_URL` into the
    backend automatically. The two web services already exist with these
    names — link them to the Blueprint rather than creating duplicates.
-3. **Enter secrets once.** Render prompts for each `sync: false` var on
-   first apply — `R2_ACCOUNT_ID`, `R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`,
-   `R2_SECRET_ACCESS_KEY` (Apple Passwords → PH-Navigator R2),
-   `FERNET_SECRET_KEY` (generate with
-   `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`).
+3. **Enter secrets once.** Render prompts for each `sync: false` var in
+   `render.yaml` on first apply. The R2 values are in Apple Passwords →
+   PH-Navigator R2; generate `FERNET_SECRET_KEY` with
+   `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
    These persist across future re-applies.
 4. **Re-seed the app.** The fresh DB is empty. Run the staging user seed
    (the `export DATABASE_URL=… ENVIRONMENT=staging … seed_user
@@ -690,7 +689,7 @@ Notes:
 
 The authoritative closeout gate — including the `simplify` and `docs-pass`
 skills that run before `make format`/`make ci` — lives in the repo-root
-`CLAUDE.md`. This section documents only what the two commands in that gate
+`AGENTS.md`. This section documents only what the two commands in that gate
 actually run. Every code-changing session ends with:
 
 ```bash
@@ -700,22 +699,8 @@ make ci
 
 `make format` runs Ruff format for backend Python and Prettier for
 frontend source. `make ci` mirrors `.github/workflows/ci.yml` in local
-form:
-
-1. backend: `uv python install 3.11`
-2. backend: `uv sync --locked`
-3. backend: `uv run ruff format --check .`
-4. backend: `uv run ruff check .`
-5. backend: `uv run python -m scripts.check_backend_boundaries`
-6. backend: `uv run ty check`
-7. backend: `DATABASE_URL=..._test uv run alembic upgrade head`
-8. backend: `DATABASE_URL=..._test uv run pytest -n <workers>` (parallel, per-worker `_test_gw<N>` databases)
-9. frontend: `pnpm install --frozen-lockfile`
-10. frontend: `pnpm run format:check`
-11. frontend: `pnpm run lint`
-12. frontend: `pnpm run check:all`
-13. frontend: `pnpm test`
-14. frontend: `pnpm run build`
+form; the `ci-backend` and `ci-frontend` targets in the `Makefile` list the
+steps.
 
 Narrow commands are fine while iterating, but the final accepted state is
 `make format` followed by a green `make ci`. If formatting changes files,

@@ -1,12 +1,10 @@
 {
   "permissions": {
     "allow": [
-      "Skill(webapp-testing)",
       "Bash(make:*)",
       "Bash(uv:*)",
       "Bash(uvx:*)",
-      "Bash(npm:*)",
-      "Bash(npx:*)",
+      "Bash(pnpm:*)",
       "Bash(docker:*)",
       "Bash(docker compose:*)",
       "Bash(git status)",
@@ -20,19 +18,22 @@
       "Bash(wc:*)",
       "Bash(head:*)",
       "Bash(tail:*)"
-    ]
-  },
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f .claude/hooks/ui-design-system-hook.py ] && python3 .claude/hooks/ui-design-system-hook.py || true"
-          }
-        ]
-      }
+    ],
+    "ask": [
+      "mcp__plugin_bldgtyp_phn__save_draft",
+      "mcp__plugin_bldgtyp_phn__save_draft_as",
+      "mcp__plugin_bldgtyp_phn__create_project",
+      "mcp__plugin_bldgtyp_phn__delete_project",
+      "mcp__plugin_bldgtyp_phn__restore_project",
+      "mcp__plugin_bldgtyp_phn__hard_delete_project",
+      "Bash(git tag v*)",
+      "Bash(git tag -* v*)",
+      "Bash(git push *--tags*)",
+      "Bash(git push *--follow-tags*)",
+      "Bash(git push *refs/tags/*)",
+      "Bash(git push * tag *)",
+      "Bash(git push * v0*)",
+      "Bash(git push * v1*)"
     ]
   }
 }

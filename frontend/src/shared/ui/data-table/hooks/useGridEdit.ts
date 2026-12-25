@@ -1,4 +1,4 @@
-// @size-exception: planning/features/record-linking/phases/phase-01-link-values.md
+// @size-exception: planning/archive/dated/2026-06-09/record-linking/phases/phase-01-link-values.md
 import { useCallback, useRef, useState } from "react";
 import { formatNumberUnitsDisplay, type UnitSystem } from "../../../../lib/units";
 import { coerceFieldValue } from "../lib/rows/defaults";

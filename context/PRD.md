@@ -251,7 +251,7 @@ Core commitments:
   `rec` + 14 base62 chars) is the durable, opaque identifier —
   stable across renames, safe to round-trip through a file, and
   used as the dedup key when re-importing. The contract lives at
-  `planning/features/materials-catalog-import-export/` (Materials
+  `planning/archive/dated/2026-06-03/materials-catalog-import-export/` (Materials
   catalog v1; Frame / Glazing parity is a follow-up).
 - Project material rows de-duplicate products inside a project so one
   datasheet/spec status can serve many assembly segments.
@@ -386,7 +386,7 @@ Details live in `context/technical-requirements/save-versioning.md`
 
 ### 8.3 Server-side draft buffer (crash-recovery, not persistence)
 
-Draft table shape, lazy draft creation, guarded JSON-Patch rules, and
+Draft table shape, lazy draft creation, ETag guards, and
 stale-draft GC live in `context/technical-requirements/save-versioning.md`
 §8.3.
 
@@ -453,7 +453,7 @@ Details live in `context/technical-requirements/api.md` §9.4.
 
 ### 9.5 Drafts (autosave / crash recovery)
 
-Draft route inventory, idempotency, and ETag rules live in
+Draft route inventory and ETag rules live in
 `context/technical-requirements/api.md` §9.5.
 
 ### 9.6 Diff
@@ -502,10 +502,9 @@ The substrate is:
 - whole-document fetches;
 - stable entity IDs;
 - generated JSON Schema;
-- guarded JSON-Patch writes;
+- ETag-guarded draft writes;
 - OpenAPI;
 - structured errors;
-- idempotency keys;
 - hand-written context docs;
 - a v1 MCP server.
 
@@ -667,7 +666,7 @@ Folder layout and repo-split notes live in
 V2 v1 has two access modes:
 
 - browser editor sessions: email/password login, HTTP-only cookies,
-  server-side sessions, 60-minute sliding expiration, single active
+  server-side sessions, sliding expiration, single active
   session per user;
 - MCP bearer tokens: project- or user-scoped, issued by editors, stored
   hashed, scoped for project/assets read/write, revocable, and audit-logged;
@@ -678,8 +677,7 @@ write. Every write path requires either a valid editor session or a valid
 MCP token with the right scope.
 
 Phase 0 security/ops baseline includes health/version routes, request
-IDs, structured JSON logs, shared structured errors, idempotency-key
-middleware, and auth/session migrations.
+IDs, structured JSON logs, structured errors, and auth/session migrations.
 
 Implementation contract: `context/technical-requirements/stack-auth-migration.md`.
 
@@ -719,7 +717,7 @@ lives in `context/technical-requirements/stack-auth-migration.md` §14.1.
   tested with golden files; CI fails if a shim's roundtrip is not
   idempotent on a corpus of real document fixtures.
 - **LLM write safety.** MCP is intentionally read/write capable in v1,
-  so token scope, audit logging, idempotency, and structured errors are
+  so token scope, audit logging, and structured errors are
   part of the MVP, not hardening polish. Hold the tool surface to §10.3;
   add tools only when a concrete user task demands them.
 - **Catalog drift confusion.** The bookshelf model is a deliberate UX
@@ -855,7 +853,7 @@ acceptance, but each shapes a downstream decision:
     `account_tokens` table, plus admin deactivate/reactivate and
     Admin-grant/revoke. See §4.
 18. ~~**Session duration / concurrency** (US-0 Q2/Q3).~~
-    **Resolved 2026-05-10:** 60-minute sliding expiration; single
+    **Resolved 2026-05-10:** sliding expiration; single
     active session per user (most-recent-wins). See §13.
 19. ~~**"Last modified" definition** (US-1 Q4).~~ **Resolved
     2026-05-10:** denormalized `projects.last_saved_at`, updated on

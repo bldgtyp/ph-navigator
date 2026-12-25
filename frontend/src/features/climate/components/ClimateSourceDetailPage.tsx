@@ -1,4 +1,4 @@
-// @size-exception: planning/archive/climate-dataset-picker/PRD.md
+// @size-exception: planning/archive/dated/2026-06-22/climate-dataset-picker/PRD.md
 import { useState, type ReactNode } from "react";
 import { Download, MapPin, Trash2 } from "lucide-react";
 import type { UnitSystem } from "../../../lib/units";

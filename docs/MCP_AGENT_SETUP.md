@@ -61,12 +61,12 @@ of the public plugin repo, configure Claude's MCP startup window before
 installing the plugin:
 
 ```sh
-make configure-claude
+make -C <plugin-checkout> configure-claude
 claude plugin marketplace add bldgtyp/claude-plugins --scope user
 claude plugin install bldgtyp@bldgtyp --scope user
 ```
 
-`make configure-claude` idempotently sets `MCP_TIMEOUT` to at least 660,000 ms
+That target idempotently sets `MCP_TIMEOUT` to at least 660,000 ms
 in `~/.claude/settings.json`, preserving unrelated settings and file mode. The
 one-time machine setting lets Claude wait through PH-Navigator's 10-minute
 browser-approval grant; it is not per-session setup.
@@ -93,7 +93,7 @@ Requires Codex CLI and Python 3.11 or newer. From a checkout of the public
 plugin repo:
 
 ```sh
-make install-codex
+make -C <plugin-checkout> install-codex
 codex mcp get phn
 ```
 
@@ -195,8 +195,8 @@ draft edit.
   `discard_draft`, and confirm the draft is gone.
 - Never run `create_project`, `delete_project`, `restore_project`, or
   `hard_delete_project` without an explicit request for that exact operation.
-  Status-item, upload, and weather-source tools write directly (no draft), so
-  the same rule applies to them in production. Treat hard delete as
+  Status-item, upload, weather-source and `update_project` tools write directly
+  (no draft), so the same rule applies to them in production. Treat hard delete as
   off-limits during autonomous work.
 
 MCP is a data/tool surface, not a rendered-UI test. Use the repo's supported
@@ -222,8 +222,8 @@ browser-approved user credential.
 | --- | --- |
 | `phn-local` unavailable in this repo | Run `make agent-browser-ready`, then restart/reconnect the client. |
 | `phn` missing in Claude | Run `claude mcp list` / `claude mcp get phn`; install or reload the plugin. |
-| Claude stops `phn` while browser approval is pending | Run `make configure-claude` in the public plugin checkout, then restart Claude. |
-| `phn` missing in Codex | Re-run `make install-codex` in the public plugin repo, verify with `codex mcp get phn`, then restart Codex. |
+| Claude stops `phn` while browser approval is pending | Run `make -C <plugin-checkout> configure-claude`, then restart Claude. |
+| `phn` missing in Codex | Re-run `make -C <plugin-checkout> install-codex`, verify with `codex mcp get phn`, then restart Codex. |
 | Missing, expired, or revoked production credential | Let the bridge start device authorization, or use the explicit installed login workflow. |
 | `project_not_found` with `refresh` | Re-run `list_projects` and re-resolve `.phn.json`; do not infer a permission failure. |
 | Stale draft/version etag | Re-read current state and reconstruct the intended change; do not replay an old whole-table payload. |

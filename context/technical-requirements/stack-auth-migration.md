@@ -27,7 +27,6 @@ do not make it part of default startup context.
 | Frontend state | **Zustand** for client/UI state (drop nested-context pattern) |
 | Frontend data | TanStack Query for server state |
 | 3D viewer | **`three` + `@react-three/fiber` + `@react-three/drei` + `@react-three/postprocessing`** |
-| JSON-Patch | `fast-json-patch` (frontend) + `jsonpatch` (backend) |
 | Units conversion (frontend only) | Quantity-specific TS helpers under `frontend/src/lib/units/`; V1 unit/dimension files are research templates (§11.5.3) |
 | Auth | Session auth (cookies) for editors; public read access on normal project URLs |
 | Hosting | Render.com (backend service, managed Postgres, frontend static site) |
@@ -40,8 +39,8 @@ do not make it part of default startup context.
 **Decision confirmed 2026-05-11:** V2 uses a Raw+DC-inspired
 persistence pattern adapted to PHN's Pydantic-heavy backend:
 repository modules issue raw parameterized SQL through `psycopg` v3,
-then map rows into Pydantic models or simple scalars at the data-access
-boundary. There is no SQLAlchemy ORM entity layer and no SQLAlchemy
+and services turn the returned rows into Pydantic models.
+There is no SQLAlchemy ORM entity layer and no SQLAlchemy
 Core query-composition layer in application code.
 
 Why this fits PHN-V2:
@@ -49,8 +48,7 @@ Why this fits PHN-V2:
   document, not a graph of mutable ORM entities.
 - Raw SQL keeps JSONB, locking, ETag, and migration boundaries explicit.
 - Pydantic remains the typed contract for API payloads, project
-  documents, table slices, catalog rows, repository returns, and MCP
-  results.
+  documents, table slices, catalog rows, and MCP results.
 - Plain SQL is easier for LLM-assisted maintenance than a specialized
   ORM abstraction, provided every query is parameterized and tested.
 
@@ -59,8 +57,6 @@ Hard rules:
   request objects.
 - All SQL with user input is parameterized. No f-string or concatenated
   SQL with user-controlled values.
-- Repository functions return Pydantic models, typed row DTOs, or
-  scalars. Raw driver rows do not leak into services/routes.
 - Services own workflow invariants and transaction boundaries for
   multi-step operations such as draft patch, Save, Save As, catalog
   refresh, and asset attach.
@@ -171,8 +167,10 @@ in-flight.
 - **CORS** — deny by default. Credentialed requests are allowed only
   from configured frontend origins. Public read endpoints are still
   ordinary API routes; CORS does not use `*` with credentials.
-- **Session lifetime** — 60-minute sliding expiration. Every
-  authenticated request resets the expiry. Idle 60 min → session
+- **Session lifetime** — sliding expiration of
+  `Settings.session_lifetime_minutes` (`backend/config.py`). Every
+  authenticated request refreshes the cookie; the stored expiry moves at
+  most once per `Settings.session_touch_throttle_seconds`. Idle past it → session
   invalidated; client receives 401 on next request. Dirty editor tabs may
   send a lightweight keepalive while unsaved local state exists.
 - **Single active session per user.** Signing in creates a new
@@ -182,13 +180,12 @@ in-flight.
   `superseded_by_new_login`. A partial unique index on
   `sessions(user_id) WHERE invalidated_at IS NULL` enforces the rule in
   the database. The displaced device sees 401 on next request.
-- **Mid-edit session expiry** — frontend retains the in-memory
-  document, opens a sign-in-again modal in place, retries the
-  failed request on success. Server-side draft (§8.3) holds
-  everything synced before idle, so data loss is bounded by the
-  draft debounce window (~500ms).
-- **Password reset** — admin-only via CLI / admin script; no
-  self-serve forgot-password flow in v1. Two-person internal scope.
+- **Mid-edit session expiry** — the frontend redirects to sign-in and then
+  back to the same URL (`SessionExpiryRedirect`). The server-side draft
+  (§8.3) holds everything synced before idle. An in-place re-auth modal is
+  not built.
+- **Password reset** — admin-generated reset links (see Admin user
+  management above); no self-serve forgot-password flow.
 - **Account creation** — admin-only. No public sign-up.
 - **Viewer access** — no token, no session required.
   Project URLs (`/projects/{id}/...`) resolve for any visitor; the
@@ -203,8 +200,8 @@ in-flight.
   `mcp_tokens` (§6.1). Project tokens are issued from Project Settings; user
   tokens use the account/device authorization surfaces. Plaintext is delivered
   once; stored rows remain hashed, revocable, and audit-logged.
-  v1 tokens can carry `project:read`, `project:write`, `asset:read`,
-  and `asset:write` scopes. Write-capable tokens also include
+  `McpScope` in `backend/features/mcp/models.py` lists the scopes.
+  Write-capable tokens also include
   `project:read`; write-only project tokens are rejected. Public browser
   read access does not create anonymous MCP access. Every read/data tool also
   re-checks the issuing user's current owner-or-`projects.access.all` reach, so
@@ -227,7 +224,7 @@ The first auth slice implemented the server-side editor session
 boundary and empty-dashboard guard with these concrete names and
 settings:
 
-- Migration: `backend/alembic/versions/20260512_0002_auth_sessions.py`.
+- Migration: `backend/alembic/versions/20260624_0001_baseline.py` (squashed baseline).
 - Tables: `users`, `sessions`, `user_action_log`.
 - DB helpers: `CREATE EXTENSION IF NOT EXISTS pgcrypto`,
   `uq_users_email_lower`, and partial unique index
@@ -254,15 +251,11 @@ settings:
 
 Implementation lessons / deferred owners:
 
-- The frontend guard is intentionally route-level for TB-01. The
-  in-place session-expiry/device-collision modal is still required
-  before editable project state ships.
+- The frontend guard is intentionally route-level for TB-01.
 - `FERNET_SECRET_KEY` is future at-rest field encryption only. Sessions
   are opaque DB row pointers; there is no signed session payload cookie.
-- `client_ip` currently comes from `request.client.host`; TB-02 staging
-  must decide trusted proxy-header parsing for Render.
-- JSON application logs are not wired yet; TB-02 owns staging/ops
-  logging with `request_id` and available user/project/version context.
+- `client_ip` lives in `backend/features/shared/http.py`; trusted
+  proxy-header parsing for Render must be decided.
 - `/auth/session` still locks/touches the session row on every
   authenticated request. TB-06 should revisit this under same-editor
   multi-tab traffic.
@@ -284,14 +277,6 @@ surface and the next ops/project slices.
 - Auth/session migrations covering Argon2id hashes, UUIDv4 sessions, and
   the single-active-session partial unique index.
 
-Still owed:
-
-- JSON application logs with `request_id`, `user_id`, `project_id`, and
-  `version_id` when available. Owner: TB-02 staging/ops wiring.
-- Idempotency-key handling with the §9.5 scope, TTL, and replay
-  semantics. Owner: the first idempotent mutating project/draft write
-  slice, currently TB-04/TB-05.
-
 ## 14. Migration from V1
 
 V2 has no AirTable connection and no automatic migration from V1.
@@ -300,28 +285,18 @@ Approach:
 1. **V1 keeps running** in production for any project still actively
    using AirTable connectivity.
 2. **Per-project manual migration:** for each V1 project Ed wants to
-   move to V2, build a one-shot import script that reads the V1
-   relational tree and writes a V2 project document. Run, verify, mark
-   the V1 project archived.
+   move to V2, run the import tools (§14.1), verify, and mark the V1
+   project archived.
 3. **No compatibility layer** between V1 and V2 routes. They share auth
    (same `users` table) but nothing else.
 4. **Eventual sunset of V1** once all live projects are on V2. Schedule
    TBD; not in scope for V2 v1.
 
-### 14.1 Import script — sketch
+### 14.1 Import tools
 
-`ph-navigator-v2/backend/scripts/import_from_v1.py <v1_project_id> [--dry-run]`:
+`backend/scripts/README.md` documents `v0_snapshot`, `v0_transform` and
+`v0_load`.
 
-- Read V1 `Project`, `Assembly`, `Layer`, `Segment`, `Material`,
-  `Aperture`, `ApertureElement`, `Frame`, `Glazing`,
-  `ProjectManufacturerFilter`.
-- Construct a V2 `ProjectDocumentV1`. For each Material/Frame/Glazing
-  reference, copy values into the document and stamp `catalog_origin`
-  pointing at the V1-derived catalog (or new V2 catalog after Ed seeds
-  it).
-- Write a new V2 project + initial "Imported from V1" version.
-- Photos and datasheets — keep V1 object-storage URLs as-is (R2 bucket
-  shared between V1 and V2).
 - **Steel-stud HBJSON delta (per Q-ENV-4 / §10.4 glossary).** Any
   V1 project that has steel-stud assemblies with HBJSON exports done
   under V1's exporter (`backend/features/assembly/services/
@@ -335,5 +310,4 @@ Approach:
   exports of the same steel-stud assembly will have slightly
   different per-cavity equivalent conductivities than V1 exports.
   After re-export + downstream `u_factor` re-computation, the V2
-  result is the correct one. The import script logs a one-line
-  warning per steel-stud assembly migrated so the team can spot-check.
+  result is the correct one.

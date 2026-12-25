@@ -1,4 +1,4 @@
-// @size-exception: planning/features/assembly-builder-hardening/phases/phase-04-frontend-refactors.md
+// @size-exception: planning/archive/dated/2026-06-07/assembly-builder-hardening/phases/phase-04-frontend-refactors.md
 // EnvelopePage owns route guarding, active assembly selection, dialog dispatch,
 // and zoom for the envelope workspace. Paint-mode and dialog state live in
 // `usePaintMode` / `useEnvelopeDialogs`; server state lives in the envelope

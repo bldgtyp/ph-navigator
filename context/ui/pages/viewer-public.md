@@ -3,7 +3,7 @@
 > (§3), and the state-indicator cheatsheet (§4) stay in `../../UI_UX.md` —
 > read it alongside this page.
 
-# 2.11 Viewer public read (`/projects/{id}/{tab}`)
+# 2.12 Viewer public read (`/projects/{id}/{tab}`)
 
 **Purpose:** Anyone with the normal project URL views the project
 read-only. There is no separate public URL, no `/v/{token}` route, and
