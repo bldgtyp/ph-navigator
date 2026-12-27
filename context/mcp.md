@@ -90,7 +90,8 @@ Recoverability values:
 
 A `project_deleted` error carries a second hint in `details.recoverability`:
 `restore` while `restore_project` would still accept the project, `fatal` once it
-can no longer be restored.
+can no longer be restored. If the token's issuer can no longer reach the project,
+the error is `project_not_found`, deleted or not.
 
 ## Scope Matrix
 

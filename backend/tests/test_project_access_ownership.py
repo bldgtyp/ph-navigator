@@ -203,6 +203,44 @@ def test_mcp_tools_recheck_issuer_project_access(
     assert error["recoverability"] == "refresh"
 
 
+def test_mcp_hides_deletion_details_from_issuer_without_project_access(
+    owned_project: OwnedProject,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    issued = owned_project.owner.post(
+        f"/api/v1/projects/{owned_project.project_id}/mcp-tokens",
+        headers={"Origin": ORIGIN},
+        json={"label": "Deleted project transfer regression", "scopes": ["project:read"]},
+    )
+    assert issued.status_code == 201, issued.text
+    deleted = owned_project.owner.post(
+        f"/api/v1/projects/{owned_project.project_id}/delete",
+        headers={"Origin": ORIGIN},
+        json={"confirm": True},
+    )
+    assert deleted.status_code == 200, deleted.text
+    monkeypatch.setenv("PHN_MCP_TOKEN", issued.json()["token"])
+
+    def read_error() -> dict[str, object]:
+        with pytest.raises(ToolError) as exc_info:
+            tool_get_project(owned_project.project_id, cast(Context, None), allow_env_token=True)
+        return json.loads(str(exc_info.value))
+
+    assert read_error()["code"] == "project_deleted"
+
+    stranger = create_or_update_user(email="john@example.com", display_name="John Mitchell", password="password")
+    with transaction() as conn:
+        conn.execute(
+            "UPDATE projects SET owner_id = %(owner_id)s WHERE id = %(project_id)s",
+            {"owner_id": stranger.id, "project_id": owned_project.project_id},
+        )
+
+    error = read_error()
+    assert error["code"] == "project_not_found"
+    assert error["recoverability"] == "refresh"
+    assert "hard_delete_after" not in json.dumps(error)
+
+
 def test_owner_can_read_and_edit_owned_project(
     owned_project: OwnedProject,
 ) -> None:
