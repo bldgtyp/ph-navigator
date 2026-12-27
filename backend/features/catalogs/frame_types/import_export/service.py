@@ -13,6 +13,8 @@ from starlette import status
 from database import connection, transaction
 from features.auth.models import UserPublic
 from features.catalogs import _options_repository as options_repository
+from features.catalogs import option_jobs_service
+from features.catalogs._import_rules import require_current_options
 from features.catalogs._option_seeds import FRAME_TYPE_SINGLE_SELECT_FIELDS
 from features.catalogs._shared import log_catalog_action, new_catalog_record_id
 from features.catalogs.frame_types import repository
@@ -27,6 +29,7 @@ from features.catalogs.frame_types.import_export.pipeline import (
 from features.catalogs.frame_types.import_export.tokens import (
     ConsumeResult,
     TokenConsumeOutcome,
+    WriteSet,
     consume_token,
     mint_token,
 )
@@ -128,32 +131,22 @@ def preview_import(body: dict[str, Any], user: UserPublic) -> PreviewResponse:
 
 
 def commit_import(token: str, user: UserPublic, request: Request | None) -> CommitResponse:
-    result: ConsumeResult = consume_token(token, user_id=str(user.id))
-    if result.outcome == TokenConsumeOutcome.MISSING:
-        raise api_error(
-            status.HTTP_410_GONE,
-            "catalog_import_token_missing",
-            "Import preview has expired or was already committed; please re-upload.",
-        )
-    if result.outcome == TokenConsumeOutcome.WRONG_USER:
-        raise api_error(
-            status.HTTP_403_FORBIDDEN,
-            "catalog_import_token_forbidden",
-            "Import token does not belong to the current user.",
-        )
-
-    assert result.write_set is not None
-    rows_to_insert = result.write_set.rows_to_insert
     inserted_ids: list[str] = []
     skipped_conflict_ids: list[str] = []
 
     with transaction() as conn:
+        # The option editor's lock and guard. Taken before the preview is used
+        # up, so an import blocked by an unfinished rename can be committed later.
+        option_jobs_service.begin_option_edit(conn, CATALOG_TABLE)
+        write_set = _consume_write_set(token, user)
+        rows_to_insert = write_set.rows_to_insert
         # Auto-add (D-4): grow the option store with the new single-select labels
         # this import introduced, in the same transaction as the inserts (so they
         # roll back together if the whole commit aborts). A row skipped on an
         # id-conflict may leave its option unused — harmless; options don't
         # require a backing row.
-        _auto_add_new_options(conn, result.write_set.new_options)
+        _auto_add_new_options(conn, write_set.new_options)
+        require_current_options(rows_to_insert, _read_known_options(conn), FRAME_TYPE_SINGLE_SELECT_FIELDS)
         for index, payload in enumerate(rows_to_insert):
             record_id = _id_for_insert(payload)
             savepoint = sql.Identifier(f"import_row_{index}")
@@ -204,6 +197,24 @@ def commit_import(token: str, user: UserPublic, request: Request | None) -> Comm
         inserted_ids=inserted_ids,
         skipped_conflict_ids=skipped_conflict_ids,
     )
+
+
+def _consume_write_set(token: str, user: UserPublic) -> WriteSet:
+    result: ConsumeResult = consume_token(token, user_id=str(user.id))
+    if result.outcome == TokenConsumeOutcome.MISSING:
+        raise api_error(
+            status.HTTP_410_GONE,
+            "catalog_import_token_missing",
+            "Import preview has expired or was already committed; please re-upload.",
+        )
+    if result.outcome == TokenConsumeOutcome.WRONG_USER:
+        raise api_error(
+            status.HTTP_403_FORBIDDEN,
+            "catalog_import_token_forbidden",
+            "Import token does not belong to the current user.",
+        )
+    assert result.write_set is not None
+    return result.write_set
 
 
 def _id_for_insert(payload: dict[str, object]) -> str:

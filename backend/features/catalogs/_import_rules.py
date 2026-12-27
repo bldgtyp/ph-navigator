@@ -8,10 +8,13 @@ here, because the commit uses up the preview token.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Final
 
+from starlette import status
+
 from features.project_document.custom_fields import normalize_display_name
+from features.shared.errors import api_error
 
 # Reason codes shown in the preview report.
 WARN_UNKNOWN_FIELD: Final[str] = "unknown_field"
@@ -24,6 +27,9 @@ ERR_DUPLICATE_ID: Final[str] = "duplicate_id"
 # `SingleSelectOption.label`'s limit. A single-select value becomes an option on
 # commit, so a longer one would abort the whole batch.
 OPTION_LABEL_MAX_LENGTH: Final[int] = 120
+
+# Enough to show what changed without repeating a whole file back.
+_MAX_STALE_VALUES_REPORTED: Final[int] = 20
 
 
 def unknown_field_warning(key: str) -> str:
@@ -132,3 +138,35 @@ class OptionSpellings:
     def new_options(self) -> dict[str, list[str]]:
         """field_key -> labels this file introduces, for the commit to add."""
         return {field_key: list(labels.values()) for field_key, labels in self._new.items()}
+
+
+def require_current_options(
+    rows: Iterable[Mapping[str, object]],
+    current_options: Mapping[str, Collection[str]],
+    field_keys: Collection[str],
+) -> None:
+    """Refuse a commit whose rows hold a label that is no longer exactly an option.
+
+    Call under the option-edit lock, after the file's own new options are added.
+    A label can drift after the preview: renamed, removed, or added by someone
+    else with other capitals. The rows are not adjusted here, because the user
+    approved what the preview showed.
+    """
+    stale = {
+        (field_key, value): None  # A dict keeps first-seen order.
+        for row in rows
+        for field_key in field_keys
+        if isinstance(value := row.get(field_key), str) and value and value not in current_options.get(field_key, ())
+    }
+    if not stale:
+        return
+    raise api_error(
+        status.HTTP_410_GONE,
+        "catalog_import_preview_stale",
+        "An option this import uses changed after the preview; please preview the import again.",
+        {
+            "stale": [
+                {"field": field_key, "value": value} for field_key, value in list(stale)[:_MAX_STALE_VALUES_REPORTED]
+            ]
+        },
+    )

@@ -96,6 +96,7 @@ _CATALOG_IMPORTS: Final[dict[CatalogName, _CatalogImport]] = {
 # The preview store lives in the server process, so a restart loses it too.
 _IMPORT_RECOVERABILITY: Final[dict[str, McpRecoverability]] = {
     "catalog_import_token_missing": "refresh",
+    "catalog_import_preview_stale": "refresh",
     "catalog_import_token_forbidden": "forbidden",
 }
 
@@ -284,6 +285,13 @@ def _catalog_editor_or_error(ctx: Context, allow_env_token: bool) -> UserPublic:
     return user
 
 
+def _unfinished_rename_recoverability(exc: HTTPException) -> McpRecoverability:
+    """A running rename finishes by itself; a failed one waits for a person to retry it."""
+    detail = exc.detail if isinstance(exc.detail, dict) else {}
+    details = detail.get("details")
+    return "fatal" if isinstance(details, dict) and details.get("status") == "failed" else "retry"
+
+
 async def tool_preview_catalog_import(
     catalog: object,
     rows: object,
@@ -345,7 +353,10 @@ async def tool_commit_catalog_import(
                 default_code="catalog_import_commit_failed",
                 default_message="Catalog import commit failed.",
                 default_recoverability="fatal",
-                recoverability_by_code=_IMPORT_RECOVERABILITY,
+                recoverability_by_code={
+                    **_IMPORT_RECOVERABILITY,
+                    "catalog_option_cascade_running": _unfinished_rename_recoverability(exc),
+                },
             )
         return {"catalog": arguments.catalog, **result.model_dump(mode="json")}
 

@@ -420,6 +420,15 @@ response was lost, list the catalog first, because the rows may already be there
 Another user's token returns `catalog_import_token_forbidden` / `forbidden`, and
 an issuer without `catalog.edit` gets `forbidden` / `forbidden`.
 
+Frame and glazing commits share the option editor's lock, so overlapping imports
+wait for each other. If an option the rows use was renamed, removed or added with
+other capitals since the preview, the commit saves nothing and returns
+`catalog_import_preview_stale` / `refresh`, with the fields and values in
+`details.stale`. While an option rename is unfinished it returns
+`catalog_option_cascade_running` and keeps the preview. `details.status` says
+which case it is: `pending` or `running` (`retry`), try again shortly; `failed`
+(`fatal`), a catalog editor must retry the rename in the UI first.
+
 ### Envelope, Aperture, Assets, Climate, And HBJSON
 
 The MCP server also exposes read/report tools for envelope assemblies, project

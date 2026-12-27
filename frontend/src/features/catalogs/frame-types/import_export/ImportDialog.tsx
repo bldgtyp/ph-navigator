@@ -320,6 +320,10 @@ const ERROR_CODE_COPY: Record<string, string> = {
     "This file was exported by a newer version of PH-Navigator. Upgrade the app or downgrade the file.",
   catalog_import_too_large: "File too large (max 8 MB).",
   catalog_import_token_missing: "Preview expired — please re-upload the file.",
+  catalog_import_preview_stale:
+    "An option this file uses changed after the preview. Please re-upload the file.",
+  catalog_option_cascade_running:
+    "An option rename in this catalog has not finished. Nothing was imported; try again once it has.",
   catalog_import_token_forbidden:
     "This import preview belongs to another session. Please re-upload the file.",
   catalog_import_field_required:

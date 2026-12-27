@@ -399,8 +399,11 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
 
         Every project sees the new rows, and no MCP tool edits or removes them. The token
         works once, for the same user and catalog, for 10 minutes; after that it returns
-        ``catalog_import_token_missing``. If a commit's response is lost, list the catalog
-        before previewing again. Returns ``inserted_ids``, usable as catalog record ids, and
+        ``catalog_import_token_missing``. ``catalog_import_preview_stale`` means an option the
+        rows use changed since the preview: preview again. ``catalog_option_cascade_running``
+        means a rename is unfinished and the preview is kept: try again shortly if it is
+        running, or ask a catalog editor to retry it if it failed. If a commit's response is
+        lost, list the catalog before previewing again. Returns ``inserted_ids``, usable as catalog record ids, and
         ``skipped_conflict_ids`` for ids that were already taken.
         """
         return await tool_commit_catalog_import(catalog, preview_token, ctx, allow_env_token=allow_env_token)
