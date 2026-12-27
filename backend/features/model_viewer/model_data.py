@@ -194,8 +194,8 @@ def _extract_and_persist(
     `record_failure` is off for a file that opened before: its older artifact
     may still be readable later. Any other error between reading the file and
     storing the artifact comes from its content: `ModelReadError`, which leaves
-    the row untouched. Whatever else is raised is a transient storage or
-    database error, and leaves the row untouched too.
+    the row untouched. Whatever else is raised is a transient storage,
+    database or server resource error, and leaves the row untouched too.
     """
     raw = storage.get_object(object_key)
     try:
@@ -218,6 +218,8 @@ def _extract_and_persist(
                 )
         log.warning("model_viewer.extraction.parse_failed", file_id=str(file_id), error=str(exc))
         raise
+    except (MemoryError, OSError):
+        raise  # The server's fault, not the file's.
     except Exception as exc:
         log.exception("model_viewer.extraction.read_failed", file_id=str(file_id))
         raise ModelReadError(f"The model data could not be read: {type(exc).__name__}: {exc}") from exc

@@ -313,6 +313,28 @@ def test_error_while_reading_a_parsed_model_is_permanent(
     assert "KeyError: 'material'" in response.json()["message"]
 
 
+@pytest.mark.parametrize("fault", [MemoryError(), OSError("Too many open files: /srv/app")])
+def test_server_fault_while_reading_a_model_is_transient(
+    clean_document_tables: None, fake_r2: FakeR2Client, monkeypatch: pytest.MonkeyPatch, fault: Exception
+) -> None:
+    """The server ran short of something. The file is fine, so Retry must be offered."""
+    client = signed_in_client()
+    project = create_project(client)
+
+    def out_of_resources(model: object) -> object:
+        raise fault
+
+    monkeypatch.setattr(model_data, "extract_model_data", out_of_resources)
+    file_row = _linked_file(client, fake_r2, project["id"], PRIMARY_BYTES)
+    url = _model_data_url(project["id"], file_row["id"])
+    response = client.get(url)
+    assert response.status_code == 503
+    assert response.json()["details"] == {"kind": "transient"}
+
+    monkeypatch.undo()
+    assert client.get(url).status_code == 200
+
+
 @pytest.mark.parametrize("parser_version", [None, "honeybee-ph==1.33.19"])
 def test_failure_under_another_parser_is_retried(
     clean_document_tables: None, fake_r2: FakeR2Client, parser_version: str | None
