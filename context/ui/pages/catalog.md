@@ -78,6 +78,8 @@ runs an option-cascade job**:
   polls job progress. An unresolved job is re-attached on page load
   (`useUnresolvedCatalogOptionJob`) so a refresh does not lose a
   still-running cascade.
+- A failed cascade offers Retry. If the retry has not started after 10
+  seconds, or fails again, the modal shows the failure with Retry and Close.
 - The catalog is treated as locked for that field until the cascade
   finishes.
 
