@@ -397,7 +397,7 @@ export function FrameTypesCatalogPage({ session }: { session: AuthSession }) {
             in-flight preview/commit mutations so a late preview cannot
             setState on a hidden dialog. */}
         {canEditCatalog && importOpen ? (
-          <ImportDialog onClose={() => setImportOpen(false)} />
+          <ImportDialog onClose={() => setImportOpen(false)} onBlockedByRename={setCascadeJobId} />
         ) : null}
         {canEditCatalog && createOpen ? (
           <FrameTypeCreateModal

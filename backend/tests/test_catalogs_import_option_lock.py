@@ -164,6 +164,8 @@ def test_label_that_is_no_longer_an_option_refuses_the_commit(client: TestClient
     assert refused.status_code == 410, refused.text
     assert refused.json()["error_code"] == "catalog_import_preview_stale"
     assert refused.json()["details"] == {"stale": [{"field": "manufacturer", "value": "Synthetic Co"}]}
+    # The refused preview is used up.
+    assert _commit(client, catalog, token).json()["error_code"] == "catalog_import_token_missing"
     # Nothing was saved: neither the good row nor its new option.
     assert _items(client, catalog) == []
     assert "Brand New Co" not in options(client, catalog, "manufacturer")

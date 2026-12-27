@@ -20,10 +20,12 @@ type Stage =
 
 export type ImportDialogProps = {
   onClose: () => void;
+  // Opens the rename's progress dialog, which can retry it if it failed.
+  onBlockedByRename: (jobId: string) => void;
   onCommitted?: (info: { inserted: number; skippedConflict: number }) => void;
 };
 
-export function ImportDialog({ onClose, onCommitted }: ImportDialogProps) {
+export function ImportDialog({ onClose, onBlockedByRename, onCommitted }: ImportDialogProps) {
   const titleId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Monotonic id per file pick — late-resolving previews from an earlier
@@ -101,6 +103,13 @@ export function ImportDialog({ onClose, onCommitted }: ImportDialogProps) {
       });
     } catch (apiError) {
       setErrorBanner(formatApiError(apiError));
+      if (
+        apiError instanceof ApiRequestError &&
+        apiError.errorCode === "catalog_option_cascade_running" &&
+        typeof apiError.details.job_id === "string"
+      ) {
+        onBlockedByRename(apiError.details.job_id);
+      }
       if (apiError instanceof ApiRequestError && apiError.status === 410) {
         setStage({ kind: "pick" });
         if (fileInputRef.current) fileInputRef.current.value = "";
@@ -323,7 +332,7 @@ const ERROR_CODE_COPY: Record<string, string> = {
   catalog_import_preview_stale:
     "An option this file uses changed after the preview. Please re-upload the file.",
   catalog_option_cascade_running:
-    "An option rename in this catalog has not finished. Nothing was imported; try again once it has.",
+    "Nothing was imported, because an option rename in this catalog has not finished. Import again once it has.",
   catalog_import_token_forbidden:
     "This import preview belongs to another session. Please re-upload the file.",
   catalog_import_field_required:

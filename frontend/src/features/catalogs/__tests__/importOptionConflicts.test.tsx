@@ -8,12 +8,16 @@ import { ImportDialog as FrameImportDialog } from "../frame-types/import_export/
 import * as glazingApi from "../glazing-types/import_export/api";
 import { ImportDialog as GlazingImportDialog } from "../glazing-types/import_export/ImportDialog";
 
-function refusal(status: number, errorCode: string): ApiRequestError {
+function refusal(
+  status: number,
+  errorCode: string,
+  details: Record<string, unknown> = {},
+): ApiRequestError {
   return new ApiRequestError({ status, statusText: "" } as Response, {
     error_code: errorCode,
     message: "refused",
     request_id: "req",
-    details: {},
+    details,
   });
 }
 
@@ -27,6 +31,7 @@ describe.each([
 ])("$name import refused because of an option change", ({ api, Dialog }) => {
   async function openReport() {
     const user = userEvent.setup();
+    const onBlockedByRename = vi.fn();
     vi.spyOn(api, "previewCatalogImportRaw").mockResolvedValue({
       token: "tok-1",
       schema_version: 2,
@@ -37,23 +42,27 @@ describe.each([
     });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <Dialog onClose={() => {}} />
+        <Dialog onClose={() => {}} onBlockedByRename={onBlockedByRename} />
       </QueryClientProvider>,
     );
     const file = new File(["{}"], "catalog.json", { type: "application/json" });
     await user.upload(screen.getByTestId("import-dialog-file"), file);
-    return { user, importButton: await screen.findByRole("button", { name: /^Import 1 row/ }) };
+    const importButton = await screen.findByRole("button", { name: /^Import 1 row/ });
+    return { user, importButton, onBlockedByRename };
   }
 
-  test("an unfinished rename keeps the preview so the import can be tried again", async () => {
-    const { user, importButton } = await openReport();
+  test("an unfinished rename is shown, and the preview is kept to import again", async () => {
+    const { user, importButton, onBlockedByRename } = await openReport();
     const commit = vi
       .spyOn(api, "commitCatalogImport")
-      .mockRejectedValueOnce(refusal(409, "catalog_option_cascade_running"))
+      .mockRejectedValueOnce(
+        refusal(409, "catalog_option_cascade_running", { job_id: "catjob_1", status: "failed" }),
+      )
       .mockResolvedValueOnce({ inserted: 1, inserted_ids: ["rec1"], skipped_conflict_ids: [] });
 
     await user.click(importButton);
     expect(await screen.findByTestId("import-dialog-error")).toHaveTextContent(/has not finished/);
+    expect(onBlockedByRename).toHaveBeenCalledExactlyOnceWith("catjob_1");
 
     await user.click(screen.getByRole("button", { name: /^Import 1 row/ }));
     expect(await screen.findByText(/Imported 1 row/)).toBeVisible();
