@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date
 from typing import NoReturn, TypeVar
 from uuid import UUID
 
@@ -48,7 +47,7 @@ from features.project_document.service import (
     get_current_document_view,
 )
 from features.project_document.tables import TableContract, get_table_contract
-from features.projects.access import ProjectAccess
+from features.projects.access import ProjectAccess, project_deleted_details
 
 __all__ = [
     "apply_mcp_schema_mutation",
@@ -123,12 +122,7 @@ def project_access_or_error(token: McpTokenRecord, project_id: UUID, scope: McpS
             "Project was deleted.",
             "refresh",
             ctx,
-            {
-                "recoverability": "restore",
-                "project_id": str(exc.project["id"]),
-                "deleted_at": _isoformat(exc.project["deleted_at"]),
-                "hard_delete_after": _isoformat(exc.project["hard_delete_after"]),
-            },
+            project_deleted_details(exc.project),
         )
     except HTTPException as exc:
         raise_http_exception_as_mcp_error(
@@ -195,10 +189,6 @@ def raise_http_exception_as_mcp_error(
         ctx,
         details if isinstance(details, dict) else {},
     )
-
-
-def _isoformat(value: object) -> str | None:
-    return value.isoformat() if isinstance(value, date) else None
 
 
 # Per-error-code recoverability map for the schema-mutation tools.

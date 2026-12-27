@@ -979,7 +979,11 @@ a:focus-visible {
 
 .deleted-project-row {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(150px, 0.6fr) minmax(150px, 0.6fr) auto;
+  /* Each row is its own grid: the last width holds the longest action so columns line up. */
+  grid-template-columns: minmax(220px, 1fr) minmax(150px, 0.6fr) minmax(150px, 0.6fr) minmax(
+      128px,
+      auto
+    );
   gap: var(--space-16);
   align-items: center;
   padding: var(--space-12) var(--space-16);

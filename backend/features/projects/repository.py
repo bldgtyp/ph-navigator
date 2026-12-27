@@ -26,8 +26,17 @@ PROJECT_COLUMNS_QUALIFIED = """
     projects.created_at, projects.updated_at
 """
 
+# The one rule for whether a deleted project can still be restored. Reads report it
+# and the restore itself enforces it. clock_timestamp(), not now(): a restore that
+# waited on a hard delete's lock must see the deadline that hard delete just set as
+# already past.
+PROJECT_CAN_RESTORE = """
+    (deleted_at IS NOT NULL AND (hard_delete_after IS NULL OR hard_delete_after > clock_timestamp()))
+"""
+
 PROJECT_LIFECYCLE_COLUMNS = f"""
-    {PROJECT_COLUMNS}, deleted_at, deleted_by, hard_delete_after
+    {PROJECT_COLUMNS}, deleted_at, deleted_by, hard_delete_after,
+    {PROJECT_CAN_RESTORE} AS can_restore
 """
 
 
@@ -238,8 +247,6 @@ def soft_delete_project(conn: Connection[Any], project_id: UUID, deleted_by: UUI
 
 
 def restore_project(conn: Connection[Any], project_id: UUID) -> dict[str, Any] | None:
-    # clock_timestamp(), not now(): a restore that waited on a hard delete's lock
-    # must see the deadline that hard delete just set as already past.
     return conn.execute(
         f"""
         UPDATE projects
@@ -248,8 +255,7 @@ def restore_project(conn: Connection[Any], project_id: UUID) -> dict[str, Any] |
             hard_delete_after = NULL,
             updated_at = now()
         WHERE id = %(project_id)s
-          AND deleted_at IS NOT NULL
-          AND (hard_delete_after IS NULL OR hard_delete_after > clock_timestamp())
+          AND {PROJECT_CAN_RESTORE}
         RETURNING {PROJECT_COLUMNS}
         """,
         {"project_id": project_id},

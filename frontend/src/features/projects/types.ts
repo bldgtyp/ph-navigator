@@ -60,6 +60,7 @@ export type ProjectDeletedSummary = ProjectSummary & {
   deleted_at: string;
   deleted_by: string | null;
   hard_delete_after: string | null;
+  can_restore: boolean;
   counts: ProjectDeleteCounts;
 };
 

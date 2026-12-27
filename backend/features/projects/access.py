@@ -86,17 +86,7 @@ def require_project_access(project_id: UUID, request: Request, mode: ProjectAcce
         if isinstance(principal, UserPrincipal) and not _may_reach_project(principal, project_row):
             raise api_error(status.HTTP_404_NOT_FOUND, "project_not_found", "Project not found.")
         if project_row["deleted_at"] is not None:
-            raise api_error(
-                status.HTTP_410_GONE,
-                "project_deleted",
-                "Project was deleted.",
-                {
-                    "recoverability": "restore",
-                    "project_id": str(project_id),
-                    "deleted_at": _isoformat(project_row["deleted_at"]),
-                    "hard_delete_after": _isoformat(project_row["hard_delete_after"]),
-                },
-            )
+            raise project_deleted_error(project_row)
         project = ProjectSummary.model_validate(
             {field: project_row[field] for field in ProjectSummary.model_fields if field in project_row}
         )
@@ -105,6 +95,23 @@ def require_project_access(project_id: UUID, request: Request, mode: ProjectAcce
     if mode == "edit":
         require_capability(access, PROJECT_EDIT)
     return access
+
+
+def project_deleted_details(row: Mapping[str, object]) -> dict[str, object]:
+    """Error details for a deleted project, shared by REST and MCP.
+
+    ``recoverability`` is ``restore`` only while a restore would be accepted.
+    """
+    return {
+        "recoverability": "restore" if row["can_restore"] else "fatal",
+        "project_id": str(row["id"]),
+        "deleted_at": _isoformat(row["deleted_at"]),
+        "hard_delete_after": _isoformat(row["hard_delete_after"]),
+    }
+
+
+def project_deleted_error(row: Mapping[str, object]) -> HTTPException:
+    return api_error(status.HTTP_410_GONE, "project_deleted", "Project was deleted.", project_deleted_details(row))
 
 
 def project_access_for_user(user: UserPublic, project: ProjectSummary, mode: ProjectAccessMode) -> ProjectAccess:

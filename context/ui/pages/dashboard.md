@@ -47,6 +47,9 @@ Top header (§1.1) on top.
    - Lists soft-deleted projects with a per-row **Restore** action
      (`useRestoreProjectMutation`). Hidden/empty when nothing is
      soft-deleted.
+   - A row whose backend `can_restore` is false (deadline passed, or a failed
+     hard delete may have removed files) shows "Can't be restored" instead of
+     the button.
 
 **Row layout (each project):**
 

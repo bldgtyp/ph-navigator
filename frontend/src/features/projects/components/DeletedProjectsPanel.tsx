@@ -62,7 +62,7 @@ export function DeletedProjectsPanel({
           {errorMessage(error, "Could not load deleted projects.")}
         </p>
       ) : null}
-      {isExpanded || restoreError ? (
+      {isExpanded ? (
         <div className="deleted-project-list" id="deleted-project-list">
           {isLoading ? <p className="deleted-project-empty">Loading deleted projects...</p> : null}
           {projects.map((project) => {
@@ -83,14 +83,18 @@ export function DeletedProjectsPanel({
                     ? formatProjectDateTime(project.hard_delete_after)
                     : "-"}
                 </span>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={isRestoring}
-                  onClick={() => onRestoreProject(project.id)}
-                >
-                  {isRestoring ? "Restoring..." : "Restore"}
-                </button>
+                {project.can_restore ? (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={isRestoring}
+                    onClick={() => onRestoreProject(project.id)}
+                  >
+                    {isRestoring ? "Restoring..." : "Restore"}
+                  </button>
+                ) : (
+                  <span>Can&apos;t be restored</span>
+                )}
               </div>
             );
           })}
