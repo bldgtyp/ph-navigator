@@ -9,10 +9,12 @@ amended by D-15, and by issue #146: a stored artifact can be rebuilt).
 
 Error taxonomy (D-16): `ModelParseError` is permanent for the parser that
 raised it (`extraction_status` flips to 'failed', Retry is hidden, and the
-parser versions are recorded); storage/network failures are transient
-(status stays 'pending' so the self-healing read path retries later). A
-failure recorded under other parser versions is stale: it reads as
-'pending' and the next `/model_data` read parses the file again.
+parser versions are recorded). A failure recorded under other parser versions
+is stale: it reads as 'pending' and the next `/model_data` read parses the
+file again. `ModelReadError`, for a model that parsed but could not be read,
+is permanent for the caller too, but its row stays 'pending' so that a fix to
+our own code reaches the file. Storage/network failures are transient (status
+stays 'pending' so the self-healing read path retries later).
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ from features.model_viewer import repository
 from features.model_viewer.extraction import (
     PARSER_VERSION,
     ModelParseError,
+    ModelReadError,
     extract_geometry_summary,
     extract_model_data,
     parse_hb_model,
@@ -81,8 +84,8 @@ def run_extraction_job(storage: AssetStorage, project_id: UUID, file_id: UUID) -
         return
     try:
         _extract_and_persist(storage, project_id, file_id, target["asset_id"], target["object_key"])
-    except ModelParseError:
-        pass  # Row already marked 'failed'; /model_data reports it (D-16).
+    except (ModelParseError, ModelReadError):
+        pass  # Already logged; /model_data reports it (D-16).
     except Exception as exc:
         log.warning("model_viewer.extraction.transient_failure", file_id=str(file_id), error=str(exc))
 
@@ -154,7 +157,7 @@ def _load_artifact(file_id: UUID, access: ProjectAccess, storage: AssetStorage) 
             # The next read tries the rebuild again.
             log.warning("model_viewer.model_data.rebuild_failed", file_id=str(file_id), error=str(exc))
             return previous
-        if isinstance(exc, ModelParseError):
+        if isinstance(exc, (ModelParseError, ModelReadError)):
             raise _permanent_error(str(exc)) from exc
         if isinstance(exc, HTTPException):
             raise
@@ -189,8 +192,10 @@ def _extract_and_persist(
 
     Raises `ModelParseError` after marking the row 'failed' (permanent).
     `record_failure` is off for a file that opened before: its older artifact
-    may still be readable later. Any other exception is transient and leaves
-    the row untouched.
+    may still be readable later. Any other error between reading the file and
+    storing the artifact comes from its content: `ModelReadError`, which leaves
+    the row untouched. Whatever else is raised is a transient storage,
+    database or server resource error, and leaves the row untouched too.
     """
     raw = storage.get_object(object_key)
     try:
@@ -199,6 +204,12 @@ def _extract_and_persist(
         except ValueError as exc:
             raise ModelParseError(f"Invalid JSON: {exc}") from exc
         model = parse_hb_model(hbjson)
+        data = extract_model_data(model)
+        summary = extract_geometry_summary(model)
+        # by_alias keeps V1's wire names (`properties.ph._v_sup` etc.);
+        # mtime=0 keeps the gzip bytes — and therefore the ETag — deterministic.
+        payload = json.dumps(data.model_dump(mode="json", by_alias=True), separators=(",", ":"))
+        artifact = gzip.compress(payload.encode(), mtime=0)
     except ModelParseError as exc:
         if record_failure:
             with transaction() as conn:
@@ -207,13 +218,12 @@ def _extract_and_persist(
                 )
         log.warning("model_viewer.extraction.parse_failed", file_id=str(file_id), error=str(exc))
         raise
+    except (MemoryError, OSError):
+        raise  # The server's fault, not the file's.
+    except Exception as exc:
+        log.exception("model_viewer.extraction.read_failed", file_id=str(file_id))
+        raise ModelReadError(f"The model data could not be read: {type(exc).__name__}: {exc}") from exc
 
-    data = extract_model_data(model)
-    summary = extract_geometry_summary(model)
-    # by_alias keeps V1's wire names (`properties.ph._v_sup` etc.);
-    # mtime=0 keeps the gzip bytes — and therefore the ETag — deterministic.
-    payload = json.dumps(data.model_dump(mode="json", by_alias=True), separators=(",", ":"))
-    artifact = gzip.compress(payload.encode(), mtime=0)
     storage.put_object(model_data_object_key(asset_id), artifact, "application/json")
     with transaction() as conn:
         repository.set_extraction_success(

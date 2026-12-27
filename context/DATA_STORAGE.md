@@ -320,6 +320,10 @@ Other rules on the read path:
   `extraction_parser_version` records the parsing libraries and patch revision
   (`extraction.PARSER_VERSION`). After a library bump, older failures list as
   `'pending'` and the next read parses them again; no manual reset is needed.
+- A file that parses but whose viewer data cannot be read stays `'pending'`,
+  although the read answers 422 `permanent` (`ModelReadError`), not "try again".
+  `PARSER_VERSION` does not track our own extraction code, so a stored failure
+  would outlive the fix. The next read after the fix is deployed loads the file.
 - Browsers keep a copy but recheck it by ETag on each page load
   (`Cache-Control: private, no-cache`). Before #146 the header was `immutable`
   for a year, so `fetchModelData` also asks for the recheck; keep that option,

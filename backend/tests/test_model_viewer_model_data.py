@@ -62,6 +62,20 @@ def _primary_bytes_with_distinct_shading_factors() -> bytes:
     return json.dumps(hbjson).encode()
 
 
+def _primary_bytes_with_mixed_pipe_materials() -> bytes:
+    """The primary model, with one of the fixture pipe's copper segments changed to PEX.
+
+    Each room of a PH format 1 file carries a copy of the one system, so all copies change alike.
+    """
+    hbjson = json.loads(PRIMARY_BYTES)
+    for room in hbjson["rooms"]:
+        for trunk in room["properties"]["ph_hvac"]["hot_water_system"]["distribution_piping"].values():
+            for branch in trunk["branches"].values():
+                for fixture in branch["fixtures"].values():
+                    next(iter(fixture["segments"].values()))["material_value"] = "6-PEX"
+    return json.dumps(hbjson).encode()
+
+
 def _linked_file(
     client: TestClient,
     storage: FakeR2Client,
@@ -259,6 +273,66 @@ def test_conflicting_identifier_refusal_reaches_the_user_in_full(
     response = client.get(_model_data_url(project["id"], file_row["id"]))
     assert response.status_code == 422
     assert response.json()["message"] == message
+
+
+def test_pipe_element_with_two_materials_loads(clean_document_tables: None, fake_r2: FakeR2Client) -> None:
+    """Issue #147: honeybee-ph refuses to name one material for the element, which kept the file from ever loading."""
+    client = signed_in_client()
+    project = create_project(client)
+    file_row = _linked_file(client, fake_r2, project["id"], _primary_bytes_with_mixed_pipe_materials())
+
+    assert client.get(_files_url(project["id"])).json()["items"][0]["extraction_status"] == "success"
+    response = client.get(_model_data_url(project["id"], file_row["id"]))
+    assert response.status_code == 200
+    (system,) = response.json()["hot_water_systems"]
+    (trunk,) = system["distribution_piping"].values()
+    (branch,) = trunk["branches"].values()
+    (fixture,) = branch["fixtures"].values()
+    materials = sorted(segment["material_value"] for segment in fixture["segments"].values())
+    assert materials == ["2-COPPER_L", "2-COPPER_L", "2-COPPER_L", "6-PEX"]
+    assert fixture["material_name"] == "2-COPPER_L, 6-PEX"
+
+
+def test_error_while_reading_a_parsed_model_is_permanent(
+    clean_document_tables: None, fake_r2: FakeR2Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #147: the same bytes fail the same way, so the viewer must not offer Retry."""
+    client = signed_in_client()
+    project = create_project(client)
+
+    def cannot_read(model: object) -> object:
+        raise KeyError("material")
+
+    monkeypatch.setattr(model_data, "extract_model_data", cannot_read)
+    file_row = _linked_file(client, fake_r2, project["id"], PRIMARY_BYTES)
+
+    response = client.get(_model_data_url(project["id"], file_row["id"]))
+    assert response.status_code == 422
+    assert response.json()["error_code"] == "model_data_extraction_failed"
+    assert response.json()["details"] == {"kind": "permanent"}
+    assert "KeyError: 'material'" in response.json()["message"]
+
+
+@pytest.mark.parametrize("fault", [MemoryError(), OSError("Too many open files: /srv/app")])
+def test_server_fault_while_reading_a_model_is_transient(
+    clean_document_tables: None, fake_r2: FakeR2Client, monkeypatch: pytest.MonkeyPatch, fault: Exception
+) -> None:
+    """The server ran short of something. The file is fine, so Retry must be offered."""
+    client = signed_in_client()
+    project = create_project(client)
+
+    def out_of_resources(model: object) -> object:
+        raise fault
+
+    monkeypatch.setattr(model_data, "extract_model_data", out_of_resources)
+    file_row = _linked_file(client, fake_r2, project["id"], PRIMARY_BYTES)
+    url = _model_data_url(project["id"], file_row["id"])
+    response = client.get(url)
+    assert response.status_code == 503
+    assert response.json()["details"] == {"kind": "transient"}
+
+    monkeypatch.undo()
+    assert client.get(url).status_code == 200
 
 
 @pytest.mark.parametrize("parser_version", [None, "honeybee-ph==1.33.19"])
