@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
+import structlog
 from fastapi import HTTPException, Request
-from psycopg import Rollback
+from psycopg import Connection, Rollback
 from psycopg.errors import UniqueViolation
 from starlette import status
 
@@ -45,6 +46,8 @@ from features.projects.models import (
     UpdateProjectRequest,
 )
 from features.shared.errors import api_error
+
+log = structlog.get_logger(__name__)
 
 
 class ProjectDeleteObjectsResult(Protocol):
@@ -249,8 +252,7 @@ def delete_project(
     preserved via ``COALESCE`` and ``already_deleted=True`` is returned
     so bulk-delete can report per-item state). Raises
     ``api_error(404, "project_not_found")`` for unknown ids and
-    ``api_error(403, ...)`` when the caller is not the owner (via
-    ``_ensure_project_owner``).
+    non-owners.
     """
     if not payload.confirm:
         raise api_error(
@@ -362,12 +364,12 @@ def restore_project(project_id: UUID, user: UserPublic, request_meta: Request | 
     """Restore a soft-deleted project before its hard-delete deadline.
 
     Single transaction. Idempotent on not-deleted projects (returns the
-    current detail). When the row is past ``hard_delete_after``, the
+    current detail). When the row is past ``hard_delete_after``, or a
+    failed hard delete may have removed some of its files, the
     repository ``restore_project`` returns None and this function raises
     ``api_error(409, "project_restore_expired", ...)`` with the deadline
-    in the details. Other failure paths:
-    ``api_error(404, "project_not_found")`` for unknown ids,
-    ``api_error(403, ...)`` for non-owners.
+    in the details. Unknown ids and non-owners get
+    ``api_error(404, "project_not_found")``.
     """
     with transaction() as conn:
         current = repository.get_project_by_id_including_deleted(conn, project_id)
@@ -484,37 +486,35 @@ def hard_delete_project(
     Used only by dev/admin cleanup and MCP's explicitly confirmed
     hard-delete tool — never by normal dashboard routes. The first
     transaction confirms the target, soft-deletes it if needed, and
-    reads the storage manifest. The second deletes the rows, logs the
-    deletion and then, before committing, removes the stored files. All
-    SQL goes first so a database error is raised while every file still
-    exists; storage goes before the commit so a storage failure rolls
-    the rows back and leaves a project to retry against. The cost is
-    holding this project's row locks during the R2 call. A lost
-    connection at the final commit can still leave rows without files;
-    rerunning the hard delete finishes the job.
-    ``project_hard_delete_failed`` is logged in its own transaction
-    because the rollback would discard it. Raises
-    ``api_error(404, "project_not_found")``,
-    ``api_error(422, "project_delete_hard_confirmation_mismatch")``,
-    ``api_error(409, "project_hard_delete_storage_partial_failure")``,
-    or ``api_error(403, ...)`` from ``_ensure_project_owner``.
+    reads the storage manifest. Listing the stored files holds no lock,
+    so the second transaction locks the project and confirms it again.
+
+    Inside that lock a savepoint deletes the rows, logs the deletion and
+    then removes the stored files. All SQL goes first so a database
+    error is raised while every file still exists. A storage failure
+    undoes the savepoint, which keeps the rows for a retry. Files may
+    already be gone by then, so restore is blocked before the lock is
+    released. The cost is holding the lock during the R2 call. A crash or
+    lost database connection between the first file removal and the final
+    commit can still leave a restorable project without files; rerunning
+    the hard delete finishes the job.
+
+    Raises ``api_error(404, "project_not_found")`` (also for
+    non-owners), ``api_error(422,
+    "project_delete_hard_confirmation_mismatch")``, ``api_error(409,
+    "project_hard_delete_project_restored")`` or ``api_error(409,
+    "project_hard_delete_storage_partial_failure")``.
     """
     with transaction() as conn:
-        current = repository.get_project_by_id_including_deleted(conn, project_id)
-        if current is None:
-            raise api_error(status.HTTP_404_NOT_FOUND, "project_not_found", "Project not found.")
-        if user is not None:
-            _ensure_project_owner(current, user)
-        if current["name"] != payload.confirm_project_name or current["bt_number"] != payload.confirm_bt_number:
-            raise api_error(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "project_delete_hard_confirmation_mismatch",
-                "Project name and BT number confirmation did not match.",
-            )
-        if current["deleted_at"] is None:
-            current = repository.soft_delete_project(conn, project_id, user.id if user else None)
-            if current is None:
+        current = _confirmed_hard_delete_target(
+            repository.get_project_by_id_including_deleted(conn, project_id), payload, user
+        )
+        deleted_at = current["deleted_at"]
+        if deleted_at is None:
+            soft_deleted = repository.soft_delete_project(conn, project_id, user.id if user else None)
+            if soft_deleted is None:
                 raise api_error(status.HTTP_404_NOT_FOUND, "project_not_found", "Project not found.")
+            deleted_at = soft_deleted["deleted_at"]
         counts = project_delete_counts(repository.count_project_children(conn, project_id))
         manifest = repository.list_project_storage_manifest(conn, project_id)
 
@@ -523,60 +523,58 @@ def hard_delete_project(
     object_keys = resolved_storage.list_object_keys(object_prefix)
     manifest["prefix"] = object_prefix
     manifest["prefix_object_keys"] = object_keys
-    with transaction() as conn:
-        if not repository.hard_delete_project_rows(conn, project_id):
-            raise api_error(status.HTTP_404_NOT_FOUND, "project_not_found", "Project not found.")
+
+    def log_outcome(conn: Connection[Any], action: str, storage_summary: ProjectHardDeleteStorageSummary) -> None:
         auth_repository.log_action(
             conn,
-            action="project_hard_delete",
+            action=action,
             user_id=user.id if user else None,
             email=user.email if user else None,
             session_id=None,
-            ip_address=client_ip(request_meta) if request_meta else None,
-            user_agent=user_agent(request_meta) if request_meta else None,
+            ip_address=_client_ip(request_meta),
+            user_agent=_user_agent(request_meta),
             details={
                 "project_id": str(project_id),
                 "bt_number": current["bt_number"],
                 "name": current["name"],
                 "counts": counts.model_dump(),
                 "manifest": manifest,
-                # True whenever this row survives: any failed key rolls it back.
-                "storage": ProjectHardDeleteStorageSummary(
-                    deleted_object_count=len(object_keys), failed_object_keys=[]
-                ).model_dump(),
+                "storage": storage_summary.model_dump(),
             },
         )
-        delete_result = resolved_storage.delete_objects(object_keys)
-        storage_summary = ProjectHardDeleteStorageSummary(
-            deleted_object_count=int(getattr(delete_result, "deleted_object_count", 0)),
-            failed_object_keys=list(getattr(delete_result, "failed_object_keys", [])),
+
+    with transaction() as conn:
+        locked = _confirmed_hard_delete_target(
+            repository.lock_project_including_deleted(conn, project_id), payload, user
         )
+        # A different time means it was restored and then deleted again, with a new restore window.
+        if locked["deleted_at"] != deleted_at:
+            raise api_error(
+                status.HTTP_409_CONFLICT,
+                "project_hard_delete_project_restored",
+                "Project was restored while it was being deleted; nothing was removed.",
+                {"project_id": str(project_id)},
+            )
+        with conn.transaction():
+            repository.hard_delete_project_rows(conn, project_id)
+            # True whenever this row survives: any failed key rolls it back.
+            log_outcome(
+                conn,
+                "project_hard_delete",
+                ProjectHardDeleteStorageSummary(deleted_object_count=len(object_keys), failed_object_keys=[]),
+            )
+            storage_summary = _delete_stored_files(resolved_storage, object_keys, project_id)
+            if storage_summary.failed_object_keys:
+                raise Rollback()
         if storage_summary.failed_object_keys:
-            raise Rollback()
+            repository.close_restore_window(conn, project_id)
+            log_outcome(conn, "project_hard_delete_failed", storage_summary)
 
     if storage_summary.failed_object_keys:
-        with transaction() as conn:
-            auth_repository.log_action(
-                conn,
-                action="project_hard_delete_failed",
-                user_id=user.id if user else None,
-                email=user.email if user else None,
-                session_id=None,
-                ip_address=client_ip(request_meta) if request_meta else None,
-                user_agent=user_agent(request_meta) if request_meta else None,
-                details={
-                    "project_id": str(project_id),
-                    "bt_number": current["bt_number"],
-                    "name": current["name"],
-                    "counts": counts.model_dump(),
-                    "manifest": manifest,
-                    "storage": storage_summary.model_dump(),
-                },
-            )
         raise api_error(
             status.HTTP_409_CONFLICT,
             "project_hard_delete_storage_partial_failure",
-            "Project storage cleanup partially failed; database rows were kept for retry.",
+            "Some stored files could not be deleted. The project can no longer be restored; run the hard delete again.",
             {"project_id": str(project_id), "storage": storage_summary.model_dump(), "manifest": manifest},
         )
 
@@ -586,6 +584,41 @@ def hard_delete_project(
         counts=counts,
         storage=storage_summary,
         manifest=manifest,
+    )
+
+
+def _confirmed_hard_delete_target(
+    project: dict[str, Any] | None, payload: ProjectHardDeleteRequest, user: UserPublic | None
+) -> dict[str, Any]:
+    if project is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "project_not_found", "Project not found.")
+    if user is not None:
+        _ensure_project_owner(project, user)
+    if project["name"] != payload.confirm_project_name or project["bt_number"] != payload.confirm_bt_number:
+        raise api_error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "project_delete_hard_confirmation_mismatch",
+            "Project name and BT number confirmation did not match.",
+        )
+    return project
+
+
+def _delete_stored_files(
+    storage: ProjectObjectStorage, object_keys: list[str], project_id: UUID
+) -> ProjectHardDeleteStorageSummary:
+    """Delete the files, reporting an exception as every key failed.
+
+    Storage deletes in batches, so earlier files may be gone when one raises.
+    Which ones is unknown, so none is counted as deleted.
+    """
+    try:
+        result = storage.delete_objects(object_keys)
+    except Exception as exc:
+        log.warning("project.hard_delete_storage_error", project_id=str(project_id), error_type=type(exc).__name__)
+        return ProjectHardDeleteStorageSummary(deleted_object_count=0, failed_object_keys=object_keys)
+    return ProjectHardDeleteStorageSummary(
+        deleted_object_count=result.deleted_object_count,
+        failed_object_keys=result.failed_object_keys,
     )
 
 

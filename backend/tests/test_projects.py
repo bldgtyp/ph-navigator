@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import cast
 from uuid import UUID, uuid4
@@ -19,8 +21,9 @@ from features.access import repository as access_repository
 from features.access.capabilities import ADMIN_USERS_MANAGE
 from features.auth.service import create_or_update_user
 from features.project_document.document import CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION
-from features.projects.models import ProjectHardDeleteRequest
-from features.projects.service import hard_delete_project
+from features.projects import repository as project_repository
+from features.projects.models import ProjectDeleteRequest, ProjectHardDeleteRequest
+from features.projects.service import delete_project, hard_delete_project, restore_project
 from main import app
 
 ORIGIN = "http://localhost:5173"
@@ -563,6 +566,146 @@ def test_hard_delete_keeps_rows_and_logs_when_storage_partially_fails(clean_proj
             "SELECT details FROM user_action_log WHERE action = 'project_hard_delete_failed'"
         ).fetchall()
     assert [row["details"]["storage"]["failed_object_keys"] for row in logged] == [[failed_key]]
+
+
+class _FailingStorage(_FakeProjectStorage):
+    """Loses one key, or the connection, part way through the delete."""
+
+    def __init__(self, *, raises: bool) -> None:
+        super().__init__()
+        self.raises = raises
+
+    def delete_objects(self, object_keys: list[str]) -> _FakeDeleteObjectsResult:
+        if self.raises:
+            raise ConnectionError("storage connection lost")
+        return _FakeDeleteObjectsResult(deleted_object_count=len(object_keys) - 1, failed_object_keys=object_keys[:1])
+
+
+@pytest.mark.parametrize("raises", [False, True], ids=["failed_keys", "exception"])
+def test_storage_failure_blocks_restore_but_not_hard_delete_retry(clean_project_tables: None, raises: bool) -> None:
+    client = signed_in_client()
+    user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
+    project = create_project(client)
+    project_id = UUID(cast(str, project["id"]))
+    _insert_model_file(project_id, user.id)
+
+    with pytest.raises(HTTPException) as raised:
+        hard_delete_project(
+            project_id, _hard_delete_request(project), user=user, storage=_FailingStorage(raises=raises)
+        )
+    assert cast(dict[str, object], raised.value.detail)["error_code"] == "project_hard_delete_storage_partial_failure"
+
+    restore = client.post(f"/api/v1/projects/{project_id}/restore", headers={"Origin": ORIGIN})
+    assert restore.status_code == 409
+    assert restore.json()["error_code"] == "project_restore_expired"
+    assert _hard_delete_row_counts(project_id) == {"projects": 1, "versions": 1, "assets": 1, "hbjson_files": 1}
+    with connection() as conn:
+        actions = conn.execute(
+            "SELECT action FROM user_action_log WHERE action LIKE 'project_hard_delete%%' ORDER BY id"
+        ).fetchall()
+    assert [row["action"] for row in actions] == ["project_hard_delete_failed"]
+
+    retry = hard_delete_project(project_id, _hard_delete_request(project), user=user, storage=_FakeProjectStorage())
+    assert retry.deleted is True
+    assert _hard_delete_row_counts(project_id) == {"projects": 0, "versions": 0, "assets": 0, "hbjson_files": 0}
+
+
+def test_restore_waiting_on_a_failed_hard_delete_is_refused(clean_project_tables: None) -> None:
+    client = signed_in_client()
+    user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
+    project = create_project(client)
+    project_id = UUID(cast(str, project["id"]))
+    restores: list[Future[object]] = []
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        class _RestoreArrivesDuringDelete(_FailingStorage):
+            def delete_objects(self, object_keys: list[str]) -> _FakeDeleteObjectsResult:
+                restores.append(pool.submit(restore_project, project_id, user, None))
+                _wait_for_blocked_query()
+                return super().delete_objects(object_keys)
+
+        with pytest.raises(HTTPException):
+            hard_delete_project(
+                project_id,
+                _hard_delete_request(project),
+                user=user,
+                storage=_RestoreArrivesDuringDelete(raises=False),
+            )
+        with pytest.raises(HTTPException) as refused:
+            restores[0].result(timeout=5)
+
+    assert cast(dict[str, object], refused.value.detail)["error_code"] == "project_restore_expired"
+
+
+def test_restore_begun_before_a_failed_hard_delete_is_refused(clean_project_tables: None) -> None:
+    client = signed_in_client()
+    user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
+    project = create_project(client)
+    project_id = UUID(cast(str, project["id"]))
+
+    with transaction() as restore_conn:
+        restore_conn.execute("SELECT now()")
+        with pytest.raises(HTTPException):
+            hard_delete_project(
+                project_id, _hard_delete_request(project), user=user, storage=_FailingStorage(raises=False)
+            )
+        assert project_repository.restore_project(restore_conn, project_id) is None
+
+
+def _wait_for_blocked_query() -> None:
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        with connection() as conn:
+            row = conn.execute(
+                """
+                SELECT count(*) AS blocked
+                FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'
+                """
+            ).fetchone()
+        if row and row["blocked"]:
+            return
+        time.sleep(0.02)
+    raise AssertionError("No query waited on the hard delete's lock.")
+
+
+@pytest.mark.parametrize(
+    ("change", "error_code"),
+    [
+        ("restore", "project_hard_delete_project_restored"),
+        ("restore_and_delete_again", "project_hard_delete_project_restored"),
+        ("rename", "project_delete_hard_confirmation_mismatch"),
+    ],
+)
+def test_hard_delete_stops_when_project_changes_during_listing(
+    clean_project_tables: None, change: str, error_code: str
+) -> None:
+    client = signed_in_client()
+    user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
+    project = create_project(client)
+    project_id = UUID(cast(str, project["id"]))
+    _insert_model_file(project_id, user.id)
+
+    class _ProjectChangesWhileListing(_FakeProjectStorage):
+        def list_object_keys(self, prefix: str) -> list[str]:
+            if change != "rename":
+                restore = client.post(f"/api/v1/projects/{project_id}/restore", headers={"Origin": ORIGIN})
+                assert restore.status_code == 200
+            if change == "restore_and_delete_again":
+                delete_project(project_id, ProjectDeleteRequest(confirm=True), user, None)
+            if change == "rename":
+                with transaction() as conn:
+                    conn.execute("UPDATE projects SET name = 'Renamed' WHERE id = %(id)s", {"id": project_id})
+            return super().list_object_keys(prefix)
+
+    storage = _ProjectChangesWhileListing()
+    with pytest.raises(HTTPException) as raised:
+        hard_delete_project(project_id, _hard_delete_request(project), user=user, storage=storage)
+
+    assert cast(dict[str, object], raised.value.detail)["error_code"] == error_code
+    assert storage.deleted_keys == []
+    assert _hard_delete_row_counts(project_id) == {"projects": 1, "versions": 1, "assets": 1, "hbjson_files": 1}
 
 
 def test_editor_can_patch_project_metadata_with_self_bt_number(clean_project_tables: None) -> None:

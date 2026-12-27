@@ -81,6 +81,18 @@ def get_project_by_id_including_deleted(conn: Connection[Any], project_id: UUID)
     ).fetchone()
 
 
+def lock_project_including_deleted(conn: Connection[Any], project_id: UUID) -> dict[str, Any] | None:
+    return conn.execute(
+        f"""
+        SELECT {PROJECT_LIFECYCLE_COLUMNS}
+        FROM projects
+        WHERE id = %(project_id)s
+        FOR UPDATE
+        """,
+        {"project_id": project_id},
+    ).fetchone()
+
+
 def get_project_detail_by_id(conn: Connection[Any], project_id: UUID) -> dict[str, Any] | None:
     return conn.execute(
         f"""
@@ -226,6 +238,8 @@ def soft_delete_project(conn: Connection[Any], project_id: UUID, deleted_by: UUI
 
 
 def restore_project(conn: Connection[Any], project_id: UUID) -> dict[str, Any] | None:
+    # clock_timestamp(), not now(): a restore that waited on a hard delete's lock
+    # must see the deadline that hard delete just set as already past.
     return conn.execute(
         f"""
         UPDATE projects
@@ -235,14 +249,22 @@ def restore_project(conn: Connection[Any], project_id: UUID) -> dict[str, Any] |
             updated_at = now()
         WHERE id = %(project_id)s
           AND deleted_at IS NOT NULL
-          AND (hard_delete_after IS NULL OR hard_delete_after > now())
+          AND (hard_delete_after IS NULL OR hard_delete_after > clock_timestamp())
         RETURNING {PROJECT_COLUMNS}
         """,
         {"project_id": project_id},
     ).fetchone()
 
 
-def hard_delete_project_rows(conn: Connection[Any], project_id: UUID) -> bool:
+def close_restore_window(conn: Connection[Any], project_id: UUID) -> None:
+    """Make ``restore_project`` refuse this project; a hard delete can still run."""
+    conn.execute(
+        "UPDATE projects SET hard_delete_after = now(), updated_at = now() WHERE id = %(project_id)s",
+        {"project_id": project_id},
+    )
+
+
+def hard_delete_project_rows(conn: Connection[Any], project_id: UUID) -> None:
     conn.execute("DELETE FROM project_jobs WHERE project_id = %(project_id)s", {"project_id": project_id})
     # Model files point at their asset with no ON DELETE action, so they go first.
     conn.execute("DELETE FROM project_hbjson_files WHERE project_id = %(project_id)s", {"project_id": project_id})
@@ -263,11 +285,7 @@ def hard_delete_project_rows(conn: Connection[Any], project_id: UUID) -> bool:
     )
     conn.execute("UPDATE projects SET active_version_id = NULL WHERE id = %(project_id)s", {"project_id": project_id})
     conn.execute("DELETE FROM project_versions WHERE project_id = %(project_id)s", {"project_id": project_id})
-    row = conn.execute(
-        "DELETE FROM projects WHERE id = %(project_id)s RETURNING id",
-        {"project_id": project_id},
-    ).fetchone()
-    return row is not None
+    conn.execute("DELETE FROM projects WHERE id = %(project_id)s", {"project_id": project_id})
 
 
 def list_versions_for_project(conn: Connection[Any], project_id: UUID) -> list[dict[str, Any]]:
