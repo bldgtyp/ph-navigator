@@ -29,6 +29,7 @@ from features.desktop.routes import router as desktop_router
 from features.envelope.routes import router as envelope_router
 from features.gh_api.routes import router as gh_api_router
 from features.heat_pumps.routes import router as heat_pumps_router
+from features.mcp.body_limit import limited_mcp_http_app
 from features.mcp.routes import agent_router as agent_token_router
 from features.mcp.routes import router as mcp_token_router
 from features.mcp.server import mcp as phn_mcp
@@ -111,4 +112,4 @@ app.include_router(aperture_hbjson_export_router)
 app.include_router(aperture_drift_router)
 app.include_router(gh_api_router)
 app.include_router(desktop_router)
-app.mount("/mcp", phn_mcp.streamable_http_app())
+app.mount("/mcp", limited_mcp_http_app(phn_mcp, max_bytes=settings.mcp_max_request_bytes))

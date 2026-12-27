@@ -1598,6 +1598,13 @@ async def test_mcp_read_tools_return_document_and_structured_write_rejection(cle
                     )
                     assert rejection.isError is True
                     rejection_text = tool_text(rejection)
+            # The deployed mount carries the request body limit (behaviour: test_mcp_body_limit.py).
+            oversized = await http_client.post(
+                "/mcp/",
+                content=b" " * (settings.mcp_max_request_bytes + 1),
+                headers={"Accept": "application/json", "Content-Type": "application/json"},
+            )
+    assert oversized.status_code == 413
     error_payload = json.loads(rejection_text.removeprefix("Error executing tool replace_table: "))
     assert error_payload["code"] == "mcp_scope_insufficient"
     assert error_payload["recoverability"] == "forbidden"

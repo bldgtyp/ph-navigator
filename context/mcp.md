@@ -104,6 +104,17 @@ A `project_deleted` error carries a second hint in `details.recoverability`:
 can no longer be restored. If the token's issuer can no longer reach the project,
 the error is `project_not_found`, deleted or not.
 
+### Request size limit
+
+`/mcp` accepts request bodies up to twice `PROJECT_DOCUMENT_MAX_BODY_BYTES`
+(16 MiB at the default). That fits a `replace_table` payload as large as the
+biggest document, sent as compact JSON; indented JSON can be too large near that
+size. The limit follows that setting and has none of its own. The server stops
+reading at the first chunk that passes the limit, answers HTTP `413`, and runs no
+tool. Because the body was never parsed, this error comes from the transport as a JSON-RPC error, not as a
+`ToolError`; its `data` holds `code: "mcp_request_too_large"`,
+`recoverability: "fatal"` and `details.limit_bytes`.
+
 ## Scope Matrix
 
 The listed scopes apply to one project for a project token and to every

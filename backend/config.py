@@ -138,6 +138,16 @@ class Settings(BaseSettings):
         return frozenset(self.cors_origins_list)
 
     @property
+    def mcp_max_request_bytes(self) -> int:
+        """Twice the document cap, so a whole-table `replace_table` call fits.
+
+        The cap measures compact JSON, which is how MCP clients send it; the rest is
+        headroom for spacing and the call itself. Indented JSON can use all of it when
+        the document is near the cap. Derived, so raising the cap cannot leave this behind.
+        """
+        return 2 * self.project_document_max_body_bytes
+
+    @property
     def mcp_allowed_hosts_list(self) -> list[str]:
         local_hosts = ["localhost:*", "127.0.0.1:*", "[::1]:*"]
         configured_hosts = _comma_separated(self.mcp_allowed_hosts)
