@@ -9,7 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Final, cast
 
+from features.catalogs._import_rules import ERR_DUPLICATE_ID, OptionSpellings
 from features.catalogs._option_seeds import FRAME_TYPE_SINGLE_SELECT_FIELDS
+from features.catalogs.frame_types._name import compose_frame_name
 from features.catalogs.frame_types.import_export.coerce import CoercedRow, coerce_row
 from features.catalogs.frame_types.import_export.file_format import (
     CURRENT_SCHEMA_VERSION,
@@ -70,11 +72,11 @@ def build_preview(
 ) -> PreviewReport:
     """Upgrade → coerce → classify the import rows.
 
-    ``known_options`` (field_key → known labels) enables the auto-add path (D-4):
-    a new row whose single-select value is not yet an option is flagged
-    ``new_option:<field>`` and the value is collected into the write-set so the
-    commit can add it to the option store. Pass ``None`` to skip option
-    awareness entirely.
+    ``known_options`` (field_key → known labels) enables the auto-add path (D-4).
+    A new row's single-select value takes the spelling of an option that matches
+    it apart from case. A value with no match is flagged ``new_option:<field>``
+    and collected into the write-set so the commit can add it to the option
+    store. Pass ``None`` to skip option awareness entirely.
     """
     if not isinstance(body, dict):
         raise EnvelopeError("file body must be a JSON object")
@@ -113,7 +115,7 @@ def build_preview(
         coerced_rows.append((index, coerce_row(upgraded)))
 
     new_rows: list[dict[str, object]] = []
-    new_options: dict[str, list[str]] = {}
+    options = OptionSpellings(known_options) if known_options is not None else None
     new_count = 0
     matched_count = 0
     errored_count = 0
@@ -121,8 +123,14 @@ def build_preview(
     warnings_by_reason: dict[str, list[int]] = {}
     errors_by_reason: dict[str, list[int]] = {}
     summaries: list[PreviewRowSummary] = []
+    new_ids: set[str] = set()
 
     for index, coerced in coerced_rows:
+        if not coerced.errors and coerced.id is not None and coerced.id not in existing_ids:
+            if coerced.id in new_ids:
+                coerced.errors.append(ERR_DUPLICATE_ID)
+            new_ids.add(coerced.id)
+
         warning_total += len(coerced.warnings)
         for warning in coerced.warnings:
             warnings_by_reason.setdefault(warning, []).append(index)
@@ -153,16 +161,15 @@ def build_preview(
             new_count += 1
             classification = "new"
             assert coerced.row is not None
+            if options is not None:
+                for field_key in options.adopt(coerced.row, FRAME_TYPE_SINGLE_SELECT_FIELDS):
+                    warning_total += 1
+                    warnings_by_reason.setdefault(f"new_option:{field_key}", []).append(index)
+                coerced.row["name"] = compose_frame_name(coerced.row)
             insert_payload = dict(coerced.row)
             if coerced.id is not None:
                 insert_payload["id"] = coerced.id
             new_rows.append(insert_payload)
-            for field_key in _new_option_fields(coerced.row, known_options):
-                value = cast(str, coerced.row[field_key])
-                warning_total += 1
-                warnings_by_reason.setdefault(f"new_option:{field_key}", []).append(index)
-                if value not in new_options.setdefault(field_key, []):
-                    new_options[field_key].append(value)
 
         if len(summaries) < PREVIEW_ROW_LIMIT:
             summaries.append(
@@ -188,24 +195,8 @@ def build_preview(
         warnings=_group(warnings_by_reason),
         errors=_group(errors_by_reason),
         rows_preview=summaries,
-        write_set=WriteSet(rows_to_insert=new_rows, new_options=new_options),
+        write_set=WriteSet(rows_to_insert=new_rows, new_options=options.new_options if options is not None else {}),
     )
-
-
-def _new_option_fields(
-    row: dict[str, object] | None,
-    known_options: dict[str, set[str]] | None,
-) -> list[str]:
-    """Return the single-select fields whose value is a non-empty label not yet
-    in the option store (so the commit can auto-add it)."""
-    if row is None or known_options is None:
-        return []
-    fields: list[str] = []
-    for field_key in FRAME_TYPE_SINGLE_SELECT_FIELDS:
-        value = row.get(field_key)
-        if isinstance(value, str) and value and value not in known_options.get(field_key, set()):
-            fields.append(field_key)
-    return fields
 
 
 def _group(by_reason: dict[str, list[int]]) -> list[PreviewWarning]:

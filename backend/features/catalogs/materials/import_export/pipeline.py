@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Final, cast
 
+from features.catalogs._import_rules import ERR_DUPLICATE_ID
 from features.catalogs.materials.import_export.coerce import CoercedRow, coerce_row
 from features.catalogs.materials.import_export.file_format import (
     CURRENT_SCHEMA_VERSION,
@@ -135,8 +136,14 @@ def build_preview(body: object, existing_ids: dict[str, bool]) -> PreviewReport:
     warnings_by_reason: dict[str, list[int]] = {}
     errors_by_reason: dict[str, list[int]] = {}
     summaries: list[PreviewRowSummary] = []
+    new_ids: set[str] = set()
 
     for index, coerced in coerced_rows:
+        if not coerced.errors and coerced.id is not None and coerced.id not in existing_ids:
+            if coerced.id in new_ids:
+                coerced.errors.append(ERR_DUPLICATE_ID)
+            new_ids.add(coerced.id)
+
         warning_total += len(coerced.warnings)
         for warning in coerced.warnings:
             warnings_by_reason.setdefault(warning, []).append(index)
