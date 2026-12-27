@@ -7,16 +7,14 @@ one oversized call would be everyone's problem.
 
 from __future__ import annotations
 
-from collections import deque
-
 import structlog
+from mcp.server.auth.middleware.bearer_auth import RequireAuthMiddleware
 from mcp.server.fastmcp import FastMCP
 from mcp.types import INVALID_REQUEST, ErrorData, JSONRPCError
 from starlette import status
 from starlette.applications import Starlette
-from starlette.authentication import UnauthenticatedUser
-from starlette.middleware import Middleware
 from starlette.responses import Response
+from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 log = structlog.get_logger(__name__)
@@ -25,8 +23,14 @@ log = structlog.get_logger(__name__)
 def limited_mcp_http_app(server: FastMCP, *, max_bytes: int) -> Starlette:
     """The server's HTTP app, answering 413 to any call larger than `max_bytes`."""
     app = server.streamable_http_app()
-    # Last is innermost: after the SDK's authentication, so the limiter can see who is calling.
-    app.user_middleware.append(Middleware(McpBodyLimit, max_bytes=max_bytes))
+    # Directly behind the SDK's token and scope check, so its 401 and 403 are still sent without
+    # reading a body. Unpacking fails at startup if an SDK upgrade moves that check.
+    (auth_check,) = [
+        route.endpoint
+        for route in app.routes
+        if isinstance(route, Route) and isinstance(route.endpoint, RequireAuthMiddleware)
+    ]
+    auth_check.app = McpBodyLimit(auth_check.app, max_bytes=max_bytes)
     return app
 
 
@@ -34,8 +38,7 @@ class McpBodyLimit:
     """Hold a call back until its whole body has arrived within the limit.
 
     Bytes are counted rather than trusting `Content-Length`, which can be absent
-    or wrong. An unauthenticated call passes straight through: the SDK answers
-    401 without reading its body. Only POST carries MCP messages.
+    or wrong. Only POST carries MCP messages.
     """
 
     def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
@@ -43,26 +46,28 @@ class McpBodyLimit:
         self.max_bytes = max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] != "POST" or isinstance(scope.get("user"), UnauthenticatedUser):
+        if scope["type"] != "http" or scope["method"] != "POST":
             await self.app(scope, receive, send)
             return
 
-        held: deque[Message] = deque()
-        received_bytes = 0
-        more_body = True
-        while more_body:
+        body = bytearray()
+        while True:
             message = await receive()
-            received_bytes += len(message.get("body", b""))
-            if received_bytes > self.max_bytes:
+            if message["type"] != "http.request":
+                break  # A disconnect: passed on for the SDK to handle.
+            body += message.get("body", b"")
+            if len(body) > self.max_bytes:
                 log.warning("mcp.request_too_large", limit_bytes=self.max_bytes)
                 await self._too_large_response()(scope, receive, send)
                 return
-            held.append(message)
-            # Absent on a disconnect, which is passed on for the SDK to handle.
-            more_body = message.get("more_body", False)
+            if not message.get("more_body", False):
+                message = {"type": "http.request", "body": bytes(body), "more_body": False}
+                break
+
+        held: list[Message] = [message]
 
         async def replay() -> Message:
-            return held.popleft() if held else await receive()
+            return held.pop() if held else await receive()
 
         await self.app(scope, replay, send)
 

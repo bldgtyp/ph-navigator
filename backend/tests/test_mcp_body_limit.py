@@ -113,15 +113,27 @@ async def test_oversized_body_is_refused_while_reading(clean_mcp_tables: None) -
 
 
 @pytest.mark.asyncio
-async def test_unauthenticated_request_is_refused_before_its_body_is_read(clean_mcp_tables: None) -> None:
+@pytest.mark.parametrize(("scopes", "status_code"), [(None, 401), (["catalog:read"], 403)])
+async def test_call_the_token_does_not_allow_is_refused_before_its_body_is_read(
+    clean_mcp_tables: None, scopes: list[str] | None, status_code: int
+) -> None:
+    token = "not-a-token"
+    if scopes is not None:
+        issued = signed_in_client().post(
+            "/api/v1/agent-tokens", headers={"Origin": ORIGIN}, json={"label": "Catalog", "scopes": scopes}
+        )
+        assert issued.status_code == 201, issued.text
+        token = issued.json()["token"]
+
     async def unread() -> AsyncIterator[bytes]:
-        raise AssertionError("body was read before authentication")
+        raise AssertionError("body was read before the token was checked")
         yield b""
 
-    async with _mcp_client("not-a-token") as client:
+    async with _mcp_client(token) as client:
         response = await client.post("/", content=unread())
 
-    assert response.status_code == 401
+    assert response.status_code == status_code
+    assert "WWW-Authenticate" in response.headers
 
 
 @pytest.mark.asyncio
