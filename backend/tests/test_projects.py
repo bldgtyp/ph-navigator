@@ -8,7 +8,10 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from psycopg import OperationalError
+from psycopg.errors import ForeignKeyViolation
 from psycopg.types.json import Jsonb
 
 from database import connection, transaction
@@ -429,6 +432,137 @@ def test_hard_delete_removes_project_children_and_storage_prefix(clean_project_t
         "mcp_tokens": 0,
         "table_views": 0,
     }
+
+
+def _insert_model_file(project_id: UUID, user_id: UUID) -> None:
+    with transaction() as conn:
+        conn.execute(
+            """
+            INSERT INTO project_assets (
+                id, project_id, asset_kind, object_key, original_filename, display_name,
+                content_type, size_bytes, content_hash_sha256, upload_status, created_by, uploaded_at
+            )
+            VALUES (
+                'asset_model', %(project_id)s, 'hbjson', %(object_key)s, 'model.hbjson', 'Model',
+                'application/json', 42, 'model-hash', 'uploaded', %(user_id)s, now()
+            )
+            """,
+            {
+                "project_id": project_id,
+                "object_key": f"projects/{project_id}/assets/asset_model/file.hbjson",
+                "user_id": user_id,
+            },
+        )
+        conn.execute(
+            """
+            INSERT INTO project_hbjson_files (project_id, asset_id, display_name, uploaded_by, content_hash_sha256)
+            VALUES (%(project_id)s, 'asset_model', 'Model', %(user_id)s, 'model-hash')
+            """,
+            {"project_id": project_id, "user_id": user_id},
+        )
+
+
+def _hard_delete_row_counts(project_id: UUID) -> dict[str, int] | None:
+    with connection() as conn:
+        return conn.execute(
+            """
+            SELECT
+                (SELECT count(*) FROM projects WHERE id = %(project_id)s) AS projects,
+                (SELECT count(*) FROM project_versions WHERE project_id = %(project_id)s) AS versions,
+                (SELECT count(*) FROM project_assets WHERE project_id = %(project_id)s) AS assets,
+                (SELECT count(*) FROM project_hbjson_files WHERE project_id = %(project_id)s) AS hbjson_files
+            """,
+            {"project_id": project_id},
+        ).fetchone()
+
+
+def _hard_delete_request(project: dict[str, object]) -> ProjectHardDeleteRequest:
+    return ProjectHardDeleteRequest(
+        confirm_project_name=cast(str, project["name"]),
+        confirm_bt_number=cast(str, project["bt_number"]),
+    )
+
+
+def test_hard_delete_removes_project_with_model_file(clean_project_tables: None) -> None:
+    client = signed_in_client()
+    user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
+    project = create_project(client)
+    project_id = UUID(cast(str, project["id"]))
+    _insert_model_file(project_id, user.id)
+
+    result = hard_delete_project(project_id, _hard_delete_request(project), user=user, storage=_FakeProjectStorage())
+
+    assert result.deleted is True
+    assert _hard_delete_row_counts(project_id) == {"projects": 0, "versions": 0, "assets": 0, "hbjson_files": 0}
+
+
+def test_hard_delete_keeps_stored_files_when_database_delete_fails(clean_project_tables: None) -> None:
+    client = signed_in_client()
+    user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
+    project = create_project(client)
+    project_id = UUID(cast(str, project["id"]))
+    _insert_model_file(project_id, user.id)
+    storage = _FakeProjectStorage()
+
+    # A real blocking foreign key, as a future table that forgets ON DELETE would add.
+    with transaction() as conn:
+        conn.execute("CREATE TABLE test_hard_delete_blocker (project_id uuid NOT NULL REFERENCES projects(id))")
+        conn.execute("INSERT INTO test_hard_delete_blocker VALUES (%(project_id)s)", {"project_id": project_id})
+    try:
+        with pytest.raises(ForeignKeyViolation):
+            hard_delete_project(project_id, _hard_delete_request(project), user=user, storage=storage)
+    finally:
+        with transaction() as conn:
+            conn.execute("DROP TABLE test_hard_delete_blocker")
+
+    assert storage.deleted_keys == []
+    assert _hard_delete_row_counts(project_id) == {"projects": 1, "versions": 1, "assets": 1, "hbjson_files": 1}
+
+
+def test_hard_delete_keeps_stored_files_when_audit_write_fails(
+    clean_project_tables: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = signed_in_client()
+    user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
+    project = create_project(client)
+    project_id = UUID(cast(str, project["id"]))
+    _insert_model_file(project_id, user.id)
+    storage = _FakeProjectStorage()
+
+    def _reject_audit_write(*_args: object, **_kwargs: object) -> None:
+        raise OperationalError("audit write failed")
+
+    monkeypatch.setattr("features.projects.service.auth_repository.log_action", _reject_audit_write)
+    with pytest.raises(OperationalError):
+        hard_delete_project(project_id, _hard_delete_request(project), user=user, storage=storage)
+
+    assert storage.deleted_keys == []
+    assert _hard_delete_row_counts(project_id) == {"projects": 1, "versions": 1, "assets": 1, "hbjson_files": 1}
+
+
+def test_hard_delete_keeps_rows_and_logs_when_storage_partially_fails(clean_project_tables: None) -> None:
+    client = signed_in_client()
+    user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
+    project = create_project(client)
+    project_id = UUID(cast(str, project["id"]))
+    _insert_model_file(project_id, user.id)
+    failed_key = f"projects/{project_id}/assets/source.pdf"
+
+    class _PartiallyFailingStorage(_FakeProjectStorage):
+        def delete_objects(self, object_keys: list[str]) -> _FakeDeleteObjectsResult:
+            return _FakeDeleteObjectsResult(deleted_object_count=1, failed_object_keys=[failed_key])
+
+    with pytest.raises(HTTPException) as raised:
+        hard_delete_project(project_id, _hard_delete_request(project), user=user, storage=_PartiallyFailingStorage())
+
+    assert raised.value.status_code == 409
+    assert cast(dict[str, object], raised.value.detail)["error_code"] == "project_hard_delete_storage_partial_failure"
+    assert _hard_delete_row_counts(project_id) == {"projects": 1, "versions": 1, "assets": 1, "hbjson_files": 1}
+    with connection() as conn:
+        logged = conn.execute(
+            "SELECT details FROM user_action_log WHERE action = 'project_hard_delete_failed'"
+        ).fetchall()
+    assert [row["details"]["storage"]["failed_object_keys"] for row in logged] == [[failed_key]]
 
 
 def test_editor_can_patch_project_metadata_with_self_bt_number(clean_project_tables: None) -> None:

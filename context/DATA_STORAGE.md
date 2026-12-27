@@ -399,6 +399,10 @@ DB↔store is **not** a distributed transaction. The signed-PUT design means a
 `pending` row can exist with no object (upload never finished — the sweep
 reaps it). The GC writes the DB orphan-state only *after* the object move
 succeeds, so a network failure leaves both sides pointing at the original key.
+Project hard delete runs all its SQL first and removes the stored files just before
+that transaction commits. A failed statement leaves every file in place. A storage
+failure or a lost connection at the commit keeps the rows, but files already removed
+stay gone; run the hard delete again rather than restoring the project.
 The DB is authoritative for *what should exist*; the store is authoritative for
 *what bytes exist*.
 

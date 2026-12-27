@@ -1,9 +1,10 @@
 """Admin/dev project deletion utility.
 
 Dry-run reports the database child counts and project asset manifest.
-Hard-delete removes the project storage prefix, then deletes database
-rows. This script intentionally does not expose routine dashboard
-behavior; browser delete remains soft-delete only.
+Hard-delete removes the database rows and the project storage prefix
+together: if either fails, the rows stay and the command can be rerun.
+This script intentionally does not expose routine dashboard behavior;
+browser delete remains soft-delete only.
 """
 
 from __future__ import annotations

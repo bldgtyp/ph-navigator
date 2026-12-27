@@ -244,6 +244,8 @@ def restore_project(conn: Connection[Any], project_id: UUID) -> dict[str, Any] |
 
 def hard_delete_project_rows(conn: Connection[Any], project_id: UUID) -> bool:
     conn.execute("DELETE FROM project_jobs WHERE project_id = %(project_id)s", {"project_id": project_id})
+    # Model files point at their asset with no ON DELETE action, so they go first.
+    conn.execute("DELETE FROM project_hbjson_files WHERE project_id = %(project_id)s", {"project_id": project_id})
     conn.execute("DELETE FROM project_assets WHERE project_id = %(project_id)s", {"project_id": project_id})
     conn.execute("DELETE FROM mcp_tokens WHERE project_id = %(project_id)s", {"project_id": project_id})
     conn.execute("DELETE FROM user_table_views WHERE project_id = %(project_id)s", {"project_id": project_id})
