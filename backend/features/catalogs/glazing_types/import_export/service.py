@@ -10,7 +10,7 @@ from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, ConfigDict
 from starlette import status
 
-from database import connection, transaction
+from database import connection
 from features.auth.models import UserPublic
 from features.catalogs import _options_repository as options_repository
 from features.catalogs import option_jobs_service
@@ -134,10 +134,9 @@ def commit_import(token: str, user: UserPublic, request: Request | None) -> Comm
     inserted_ids: list[str] = []
     skipped_conflict_ids: list[str] = []
 
-    with transaction() as conn:
-        # The option editor's lock and guard. Taken before the preview is used
-        # up, so an import blocked by an unfinished rename can be committed later.
-        option_jobs_service.begin_option_edit(conn, CATALOG_TABLE)
+    # The option editor's lock and guard. Taken before the preview is used
+    # up, so an import blocked by an unfinished rename can be committed later.
+    with option_jobs_service.option_edit_transaction(CATALOG_TABLE) as conn:
         write_set = _consume_write_set(token, user)
         rows_to_insert = write_set.rows_to_insert
         # Auto-add (D-4): grow the option store with the new single-select labels

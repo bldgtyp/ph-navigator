@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -94,6 +96,20 @@ def begin_option_edit(conn: Connection[Any], catalog_table: CatalogOptionTable) 
         _raise_unresolved_job(_job(unresolved))
 
 
+@contextmanager
+def option_edit_transaction(catalog_table: CatalogOptionTable) -> Iterator[Connection[Any]]:
+    """Open the transaction for an option edit or import, or reject it.
+
+    An abandoned cascade is marked failed first, in a transaction of its own:
+    the rejection rolls back the edit's transaction, and would undo it there.
+    """
+
+    get_unresolved_job(catalog_table)
+    with transaction() as conn:
+        begin_option_edit(conn, catalog_table)
+        yield conn
+
+
 def create_job_in_transaction(
     conn: Connection[Any],
     *,
@@ -156,8 +172,8 @@ def get_unresolved_job(catalog_table: CatalogOptionTable) -> CatalogOptionJob | 
 
     with transaction() as conn:
         row = repository.get_unresolved_job(conn, catalog_table)
-    # Fetch through `get_job` so a dead running worker is surfaced as a
-    # retryable failure instead of making a returning editor wait forever.
+    # Fetch through `get_job` so an abandoned job is surfaced as a retryable
+    # failure instead of making a returning editor wait forever.
     return get_job(str(row["id"])) if row else None
 
 

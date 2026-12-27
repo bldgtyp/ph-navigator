@@ -68,7 +68,7 @@ def _edit_manufacturers(
     assert response.status_code == 200, response.text
 
 
-def _unfinished_rename(catalog: str, status: str) -> None:
+def _unfinished_rename(catalog: str, status: str) -> str:
     user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
     job = create_job(
         catalog_table=TABLES[catalog],
@@ -78,6 +78,27 @@ def _unfinished_rename(catalog: str, status: str) -> None:
     )
     with transaction() as conn:
         conn.execute("UPDATE catalog_option_jobs SET status = %s WHERE id = %s", (status, job.id))
+    return job.id
+
+
+def _abandoned_rename(catalog: str, status: str) -> str:
+    """A rename whose API process stopped before (`pending`) or while (`running`) it ran."""
+    job_id = _unfinished_rename(catalog, status)
+    clock = "created_at" if status == "pending" else "heartbeat_at"
+    with transaction() as conn:
+        conn.execute(
+            f"UPDATE catalog_option_jobs SET {clock} = now() - INTERVAL '6 minutes' WHERE id = %s",
+            (job_id,),
+        )
+    return job_id
+
+
+def _stored_status(job_id: str) -> str:
+    """Read the row itself: reading through the service would recover it."""
+    with connection() as conn:
+        row = conn.execute("SELECT status FROM catalog_option_jobs WHERE id = %s", (job_id,)).fetchone()
+    assert row is not None
+    return str(row["status"])
 
 
 def _wait_until_done_or_blocked(future: Future[Any]) -> None:
@@ -186,6 +207,44 @@ def test_import_blocked_by_an_unfinished_rename_keeps_its_preview(client: TestCl
     assert allowed.json()["inserted"] == 1
 
 
+@BOTH_CATALOGS
+@pytest.mark.parametrize("status", ["pending", "running"])
+def test_import_recovers_an_abandoned_rename_and_commits_after_its_retry(
+    client: TestClient, catalog: str, status: str
+) -> None:
+    token = preview(client, catalog, [{"manufacturer": "Synthetic Co"}])["token"]
+    job_id = _abandoned_rename(catalog, status)
+
+    blocked = _commit(client, catalog, token)
+
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["details"] == {"job_id": job_id, "status": "failed"}
+    assert _stored_status(job_id) == "failed"
+
+    retried = client.post(f"/api/v1/catalogs/option-jobs/{job_id}/retry", headers={"Origin": ORIGIN})
+    assert retried.status_code == 202, retried.text
+    assert _stored_status(job_id) == "completed"
+    allowed = _commit(client, catalog, token)
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["inserted"] == 1
+
+
+@BOTH_CATALOGS
+@pytest.mark.parametrize("status", ["pending", "running"])
+def test_option_edit_recovers_an_abandoned_rename(client: TestClient, catalog: str, status: str) -> None:
+    job_id = _abandoned_rename(catalog, status)
+
+    blocked = client.put(
+        f"/api/v1/catalogs/{catalog}/options",
+        headers={"Origin": ORIGIN},
+        json={"field_key": "manufacturer", "options": []},
+    )
+
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["details"] == {"job_id": job_id, "status": "failed"}
+    assert _stored_status(job_id) == "failed"
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     ("change", "code", "recoverability"),
@@ -194,6 +253,7 @@ def test_import_blocked_by_an_unfinished_rename_keeps_its_preview(client: TestCl
         ("running", "catalog_option_cascade_running", "retry"),
         # Only a person can restart a failed rename, so an agent must not loop.
         ("failed", "catalog_option_cascade_running", "fatal"),
+        ("abandoned", "catalog_option_cascade_running", "fatal"),
     ],
 )
 async def test_mcp_commit_says_whether_trying_again_can_help(
@@ -208,6 +268,8 @@ async def test_mcp_commit_says_whether_trying_again_can_help(
     token = preview(client, "frame-types", [{"manufacturer": "Synthetic Co"}])["token"]
     if change == "stale":
         _add_option("frame-types", "SYNTHETIC CO")
+    elif change == "abandoned":
+        _abandoned_rename("frame-types", "pending")
     else:
         _unfinished_rename("frame-types", change)
 
