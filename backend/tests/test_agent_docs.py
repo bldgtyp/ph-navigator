@@ -90,3 +90,11 @@ def test_pnpm_protections_stay_on() -> None:
     assert {"minimumReleaseAge: 1440", "minimumReleaseAgeStrict: true", "blockExoticSubdeps: true"} <= set(settings)
     # Without this, pnpm only warns when the Node version is not the one in package.json.
     assert "engineStrict: true" in settings
+
+
+def test_local_services_are_not_published_to_the_network() -> None:
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    ports = re.findall(r'^\s+- "(.+:\d+)"$', compose, re.MULTILINE)
+    assert len(ports) == 3
+    exposed = [port for port in ports if not port.startswith("127.0.0.1:")]
+    assert exposed == [], f"docker-compose.yml: start each of these with 127.0.0.1: {exposed}"

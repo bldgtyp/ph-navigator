@@ -1,6 +1,7 @@
 # Local-dev ecosystem for PH-Navigator V2.
 # Backend and frontend run on the host (faster reloads); only services
 # that need a daemon live here. See context/environment-setup.md §9.
+# Ports are published on 127.0.0.1 only: the default passwords below are public.
 
 services:
   db:
@@ -8,7 +9,7 @@ services:
     container_name: phn-v2-postgres
     restart: unless-stopped
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ph_navigator_v2}
       POSTGRES_USER: ${POSTGRES_USER:-phn}
@@ -37,8 +38,8 @@ services:
     restart: unless-stopped
     command: server /data --console-address ":9001"
     ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-phn_minio}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-phn_minio_local_only}
