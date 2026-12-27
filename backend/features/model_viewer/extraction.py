@@ -29,6 +29,8 @@ from honeybee.boundarycondition import Ground, Outdoors
 from honeybee.model import Model
 from honeybee.shade import Shade
 from honeybee.shademesh import ShadeMesh
+from honeybee_phhvac.hot_water_piping import PhHvacPipeElement
+from honeybee_phhvac.hot_water_system import PhHotWaterSystem
 from ladybug_geometry.geometry3d.mesh import Mesh3D
 from ladybug_geometry.geometry3d.pointvector import Point3D
 from pydantic import ValidationError
@@ -95,6 +97,15 @@ class ModelParseError(Exception):
     HBJSON or were exported against a newer honeybee-schema than the
     backend pin. The message names the cause including both versions so
     the file popover tooltip is actionable.
+    """
+
+
+class ModelReadError(Exception):
+    """The model parsed, but its viewer data could not be read from it — also permanent (D-16).
+
+    The same bytes fail the same way until this backend's own code changes.
+    `PARSER_VERSION` does not track that code, so the caller must not store
+    this as 'failed': the file would stay failed after the fix.
     """
 
 
@@ -458,12 +469,46 @@ def _hot_water_systems_from_model(model: Model, summary: LoadSummarySchema) -> l
     dtos: list[PhHotWaterSystemSchema] = []
     for system in systems.values():
         try:
-            dtos.append(PhHotWaterSystemSchema(**system.to_dict(_include_properties=True)))
+            dtos.append(PhHotWaterSystemSchema(**_hot_water_system_dict(system)))
         except ValidationError as exc:
             summary.extraction_warnings.append(
                 f"Hot-water system '{system.display_name}' could not be read: {exc.title}"
             )
     return dtos
+
+
+def _hot_water_system_dict(system: PhHotWaterSystem) -> dict[str, Any]:
+    """The system's dict, plus the derived values of each pipe element.
+
+    `to_dict(_include_properties=True)` adds them too, but it raises when the
+    segments of one element differ in material, as a PEX and copper run does (#147).
+    """
+    system_dict: dict[str, Any] = system.to_dict()
+    for trunk in system.distribution_piping:
+        trunk_dict = system_dict["distribution_piping"][trunk.identifier]
+        _add_pipe_element_properties(trunk_dict["pipe_element"], trunk.pipe_element)
+        for branch in trunk.branches:
+            branch_dict = trunk_dict["branches"][branch.identifier]
+            _add_pipe_element_properties(branch_dict["pipe_element"], branch.pipe_element)
+            for fixture in branch.fixtures:
+                _add_pipe_element_properties(branch_dict["fixtures"][fixture.identifier], fixture)
+    for element in system.recirc_piping:
+        _add_pipe_element_properties(system_dict["recirc_piping"][element.identifier], element)
+    return system_dict
+
+
+def _add_pipe_element_properties(element_dict: dict[str, Any], element: PhHvacPipeElement) -> None:
+    for segment in element.segments:
+        element_dict["segments"][segment.identifier]["length"] = segment.length
+    # Sorted, so that the artifact's bytes and ETag do not depend on set order.
+    materials = sorted({segment.material.value for segment in element.segments})
+    element_dict.update(
+        length=element.length,
+        water_temp=element.water_temp_c,
+        daily_period=element.daily_period,
+        material_name=", ".join(materials) or element.material_name,
+        diameter=element.diameter_mm,
+    )
 
 
 def _shade_groups_from_model(model: Model) -> list[ShadeGroupSchema]:
