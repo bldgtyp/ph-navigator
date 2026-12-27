@@ -506,13 +506,13 @@ def run_job(job_id: str) -> CatalogOptionJob:
 
 
 def _run_claimed_job(job: CatalogOptionJob) -> CatalogOptionJob:
+    results_by_project = {result.project_id: result for result in job.project_results}
     try:
         with _run_transaction(job) as conn:
             repository.reset_expired_project_claims(conn, job.id)
         projects = _target_projects(job)
         with _run_transaction(job) as conn:
             repository.register_projects(conn, job.id, projects)
-        results_by_project = {result.project_id: result for result in job.project_results}
         for project in projects:
             project_id = UUID(str(project["id"]))
             with _run_transaction(job) as conn:
@@ -532,7 +532,7 @@ def _run_claimed_job(job: CatalogOptionJob) -> CatalogOptionJob:
     except _RunReplaced:
         raise
     except Exception as exc:
-        totals = _totals(job.project_results)
+        totals = _totals(list(results_by_project.values()))
         with _run_transaction(job) as conn:
             return _job(
                 repository.finish_job(
@@ -556,10 +556,11 @@ def _run_project(
     a chained rename (A to B, B to C) would move its labels twice.
     """
 
-    def save(conn: Connection[Any], result: CatalogOptionProjectResult) -> None:
+    def save(conn: Connection[Any], result: CatalogOptionProjectResult) -> bool:
         totals = _totals(list({**results_by_project, result.project_id: result}.values()))
-        repository.save_project_result(conn, job_id=job.id, project_result=result, totals=totals)
+        return repository.save_project_result(conn, job_id=job.id, project_result=result, totals=totals)
 
+    result: CatalogOptionProjectResult | None = None
     try:
         with transaction() as conn:
             result = _process_project(
@@ -577,12 +578,14 @@ def _run_project(
     except _RunReplaced:
         raise
     except Exception as exc:
-        result = CatalogOptionProjectResult(
+        failure = CatalogOptionProjectResult(
             project_id=UUID(str(project["id"])),
             project_name=str(project["name"]),
             status="failed",
             error=str(exc),
         )
         with _run_transaction(job) as conn:
-            save(conn, result)
+            # Not saved means the rewrite did commit, and only its confirmation was lost.
+            if save(conn, failure) or result is None:
+                return failure
     return result
