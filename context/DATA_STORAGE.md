@@ -142,7 +142,7 @@ on top since; see `backend/alembic/versions/` for the current chain):
 | `catalog_frame_types` | window frame PH performance | Includes the built-in default frame row. |
 | `catalog_glazing_types` | glazing U/g performance | Includes the built-in default glass row. |
 | `catalog_field_options` | per-field single-select vocabularies for the catalogs above | Baseline-seeded for frame-types and glazing-types. Keyed `(catalog_table, field_key, option_id)`; case-insensitive unique label index. |
-| `catalog_option_jobs` | background jobs that cascade a catalog option change into projects | At most one active job per catalog table. |
+| `catalog_option_jobs` | background jobs that cascade a catalog option change into projects | At most one active job per catalog table. `started_at` identifies the current run: a run whose value was replaced must write nothing. |
 | `catalog_option_job_projects` | per-project progress of an option job | Primary key `(job_id, project_id)`. |
 
 Catalog PK ids are AirTable-shaped (`rec` + 14 base62 chars) so a row is

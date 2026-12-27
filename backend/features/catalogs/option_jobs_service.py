@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+import structlog
 from psycopg import Connection
 from starlette import status
 
@@ -33,6 +34,8 @@ from features.project_document.validation import (
 )
 from features.shared.errors import api_error
 from features.shared.ids import timestamp_id
+
+log = structlog.get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -371,6 +374,7 @@ def _version_name(field_key: str, operations: list[CatalogOptionOperation]) -> s
 
 
 def _process_project(
+    conn: Connection[Any],
     project: dict[str, Any],
     *,
     catalog_table: CatalogOptionTable,
@@ -384,66 +388,65 @@ def _process_project(
     drafts_rewritten = 0
     version_created = False
 
-    with transaction() as conn:
-        locked_project = repository.get_project_for_update(conn, project_id)
-        if locked_project is None or locked_project["active_version_id"] is None:
-            raise LookupError("Project or active version no longer exists.")
-        active_version_id = UUID(str(locked_project["active_version_id"]))
-        active = document_repository.get_project_version_for_update(conn, project_id, active_version_id)
-        if active is None:
-            raise LookupError("Active project version no longer exists.")
-        drafts = repository.list_active_version_drafts_for_update(conn, project_id, active_version_id)
-        active_has_draft = bool(drafts)
+    locked_project = repository.get_project_for_update(conn, project_id)
+    if locked_project is None or locked_project["active_version_id"] is None:
+        raise LookupError("Project or active version no longer exists.")
+    active_version_id = UUID(str(locked_project["active_version_id"]))
+    active = document_repository.get_project_version_for_update(conn, project_id, active_version_id)
+    if active is None:
+        raise LookupError("Active project version no longer exists.")
+    drafts = repository.list_active_version_drafts_for_update(conn, project_id, active_version_id)
+    active_has_draft = bool(drafts)
 
-        for draft in drafts:
-            body = validate_document(draft["body"])
-            next_body, stats = rewrite_document_options(
-                body,
-                catalog_table=catalog_table,
-                field_key=field_key,
-                operations=operations,
-            )
-            if not stats.changed:
-                continue
+    for draft in drafts:
+        body = validate_document(draft["body"])
+        next_body, stats = rewrite_document_options(
+            body,
+            catalog_table=catalog_table,
+            field_key=field_key,
+            operations=operations,
+        )
+        if not stats.changed:
+            continue
+        serialized = enforce_document_body_size(next_body)
+        document_repository.rewrite_draft_body(
+            conn,
+            UUID(str(draft["version_id"])),
+            UUID(str(draft["user_id"])),
+            next_body,
+            next_draft_etag_from_etag(serialized.etag),
+            serialized_body=serialized,
+        )
+        refs_rewritten += stats.refs_rewritten
+        filters_rewritten += stats.filters_rewritten
+        drafts_rewritten += 1
+
+    if not active_has_draft:
+        body = validate_document(active["body"])
+        next_body, stats = rewrite_document_options(
+            body,
+            catalog_table=catalog_table,
+            field_key=field_key,
+            operations=operations,
+        )
+        if stats.changed:
             serialized = enforce_document_body_size(next_body)
-            document_repository.rewrite_draft_body(
+            base_name = _version_name(field_key, operations)
+            document_repository.insert_version_from_body(
                 conn,
-                UUID(str(draft["version_id"])),
-                UUID(str(draft["user_id"])),
+                project_id,
+                active_version_id,
+                created_by,
+                repository.unique_version_name(conn, project_id, base_name),
+                "working",
+                False,
                 next_body,
-                next_draft_etag_from_etag(serialized.etag),
+                serialized.size_bytes,
                 serialized_body=serialized,
             )
             refs_rewritten += stats.refs_rewritten
             filters_rewritten += stats.filters_rewritten
-            drafts_rewritten += 1
-
-        if not active_has_draft:
-            body = validate_document(active["body"])
-            next_body, stats = rewrite_document_options(
-                body,
-                catalog_table=catalog_table,
-                field_key=field_key,
-                operations=operations,
-            )
-            if stats.changed:
-                serialized = enforce_document_body_size(next_body)
-                base_name = _version_name(field_key, operations)
-                document_repository.insert_version_from_body(
-                    conn,
-                    project_id,
-                    active_version_id,
-                    created_by,
-                    repository.unique_version_name(conn, project_id, base_name),
-                    "working",
-                    False,
-                    next_body,
-                    serialized.size_bytes,
-                    serialized_body=serialized,
-                )
-                refs_rewritten += stats.refs_rewritten
-                filters_rewritten += stats.filters_rewritten
-                version_created = True
+            version_created = True
 
     return CatalogOptionProjectResult(
         project_id=project_id,
@@ -468,73 +471,118 @@ def _totals(results: list[CatalogOptionProjectResult]) -> CatalogOptionCascadeTo
     )
 
 
+class _RunReplaced(Exception):
+    """A later run has claimed this run's job, so this one must write nothing more."""
+
+
+@contextmanager
+def _run_transaction(job: CatalogOptionJob) -> Iterator[Connection[Any]]:
+    """Open a transaction that only the job's current run may write in."""
+
+    with transaction() as conn:
+        _require_current_run(conn, job)
+        yield conn
+
+
+def _require_current_run(conn: Connection[Any], job: CatalogOptionJob) -> None:
+    if job.started_at is None or not repository.lock_run(conn, job.id, job.started_at):
+        raise _RunReplaced
+
+
 def run_job(job_id: str) -> CatalogOptionJob:
     """Run or resume a cascade; already-completed projects remain durable."""
 
     with transaction() as conn:
         claimed = repository.claim_job(conn, job_id)
-    if claimed is None:
-        current = get_job(job_id)
-        if current is None:
-            raise LookupError("catalog_option_job_not_found")
-        return current
-    job = _job(claimed)
+    if claimed is not None:
+        try:
+            return _run_claimed_job(_job(claimed))
+        except _RunReplaced:
+            log.warning("catalogs.option_job.run_replaced", job_id=job_id)
+    current = get_job(job_id)
+    if current is None:
+        raise LookupError("catalog_option_job_not_found")
+    return current
+
+
+def _run_claimed_job(job: CatalogOptionJob) -> CatalogOptionJob:
     try:
-        with transaction() as conn:
-            repository.reset_expired_project_claims(conn, job_id)
+        with _run_transaction(job) as conn:
+            repository.reset_expired_project_claims(conn, job.id)
         projects = _target_projects(job)
-        with transaction() as conn:
-            repository.register_projects(conn, job_id, projects)
+        with _run_transaction(job) as conn:
+            repository.register_projects(conn, job.id, projects)
         results_by_project = {result.project_id: result for result in job.project_results}
         for project in projects:
             project_id = UUID(str(project["id"]))
-            with transaction() as conn:
-                if not repository.claim_project(conn, job_id, project_id):
+            with _run_transaction(job) as conn:
+                if not repository.claim_project(conn, job.id, project_id):
                     continue
-            try:
-                project_result = _process_project(
-                    project,
-                    catalog_table=job.catalog_table,
-                    field_key=job.field_key,
-                    operations=job.operations,
-                    created_by=job.created_by,
-                )
-            except Exception as exc:
-                project_result = CatalogOptionProjectResult(
-                    project_id=project_id,
-                    project_name=str(project["name"]),
-                    status="failed",
-                    error=str(exc),
-                )
-            results_by_project[project_id] = project_result
-            totals = _totals(list(results_by_project.values()))
-            with transaction() as conn:
-                repository.save_project_result(
-                    conn,
-                    job_id=job_id,
-                    project_result=project_result,
-                    totals=totals,
-                )
+            results_by_project[project_id] = _run_project(job, project, results_by_project)
         totals = _totals(list(results_by_project.values()))
-        final_status = "failed" if totals.failures else "completed"
-        with transaction() as conn:
+        with _run_transaction(job) as conn:
             return _job(
                 repository.finish_job(
                     conn,
-                    job_id=job_id,
-                    status=final_status,
+                    job_id=job.id,
+                    status="failed" if totals.failures else "completed",
                     totals=totals,
                 )
             )
+    except _RunReplaced:
+        raise
     except Exception as exc:
         totals = _totals(job.project_results)
-        with transaction() as conn:
+        with _run_transaction(job) as conn:
             return _job(
                 repository.finish_job(
                     conn,
-                    job_id=job_id,
+                    job_id=job.id,
                     status="failed",
                     totals=totals,
                     error=str(exc),
                 )
             )
+
+
+def _run_project(
+    job: CatalogOptionJob,
+    project: dict[str, Any],
+    results_by_project: dict[UUID, CatalogOptionProjectResult],
+) -> CatalogOptionProjectResult:
+    """Rewrite one project and record it, in one transaction.
+
+    If the two could commit apart, a retry would rewrite the project again, and
+    a chained rename (A to B, B to C) would move its labels twice.
+    """
+
+    def save(conn: Connection[Any], result: CatalogOptionProjectResult) -> None:
+        totals = _totals(list({**results_by_project, result.project_id: result}.values()))
+        repository.save_project_result(conn, job_id=job.id, project_result=result, totals=totals)
+
+    try:
+        with transaction() as conn:
+            result = _process_project(
+                conn,
+                project,
+                catalog_table=job.catalog_table,
+                field_key=job.field_key,
+                operations=job.operations,
+                created_by=job.created_by,
+            )
+            # Checked last: a run that held the job row while it waited for the
+            # project's lock could not be marked expired, or retried.
+            _require_current_run(conn, job)
+            save(conn, result)
+    except _RunReplaced:
+        raise
+    except Exception as exc:
+        result = CatalogOptionProjectResult(
+            project_id=UUID(str(project["id"])),
+            project_name=str(project["name"]),
+            status="failed",
+            error=str(exc),
+        )
+        with _run_transaction(job) as conn:
+            save(conn, result)
+    return result

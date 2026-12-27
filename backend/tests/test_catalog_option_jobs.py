@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -10,7 +11,12 @@ from fastapi import HTTPException
 
 from database import connection, transaction
 from features.auth.service import create_or_update_user
-from features.catalogs.option_jobs_models import CatalogOptionOperation
+from features.catalogs import option_jobs_repository, option_jobs_service
+from features.catalogs.option_jobs_models import (
+    CatalogOptionJob,
+    CatalogOptionOperation,
+    CatalogOptionProjectResult,
+)
 from features.catalogs.option_jobs_service import (
     begin_option_edit,
     create_job,
@@ -398,3 +404,115 @@ def test_job_that_never_started_becomes_retryable(clean_document_tables: None, a
     assert unresolved.error == ("Catalog cascade never started; retry the job." if expected == "failed" else None)
     # A task that was only slow to start still completes the job.
     assert run_job(job.id).status == "completed"
+
+
+class _ProcessStopped(BaseException):
+    """Stands in for the API process dying, which no ``except Exception`` can handle."""
+
+
+def _expire(job_id: str) -> None:
+    with transaction() as conn:
+        conn.execute(
+            "UPDATE catalog_option_jobs SET heartbeat_at = now() - INTERVAL '6 minutes' WHERE id = %s", (job_id,)
+        )
+    expired = get_job(job_id)
+    assert expired is not None and expired.status == "failed"
+
+
+def _active_manufacturers(project_id: UUID) -> list[str | None]:
+    """The project's catalog-linked frame manufacturers, from its active version."""
+
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT v.body FROM projects p JOIN project_versions v ON v.id = p.active_version_id WHERE p.id = %s",
+            (project_id,),
+        ).fetchone()
+    assert row is not None
+    frames = row["body"]["tables"]["project_frames"]
+    return [frame["manufacturer"] for frame in frames if frame["catalog_origin"] is not None]
+
+
+def test_interrupted_chained_rename_moves_each_label_once(
+    clean_document_tables: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rewrite whose result was never saved must not be there for Retry to rewrite again (#191)."""
+
+    user = create_or_update_user(email="ed@example.com", display_name="Ed", password="password")
+    body = _body()
+    body.tables.project_frames[2].manufacturer = "New"
+    project_id, _ = _insert_project(body, user.id)
+    job = create_job(
+        catalog_table="frame_types",
+        field_key="manufacturer",
+        operations=[*_rename(), CatalogOptionOperation(kind="rename", old_label="New", new_label="Final")],
+        created_by=user.id,
+    )
+
+    def stop(*args: object, **kwargs: object) -> None:
+        raise _ProcessStopped
+
+    with monkeypatch.context() as patch:
+        patch.setattr(option_jobs_repository, "save_project_result", stop)
+        with pytest.raises(_ProcessStopped):
+            run_job(job.id)
+    _expire(job.id)
+    retried = run_job(job.id)
+
+    assert (retried.status, retried.result.refs_rewritten) == ("completed", 2)
+    assert _active_manufacturers(project_id) == ["New", "Final"]
+
+
+@pytest.mark.parametrize("retry_finished", [False, True])
+def test_stalled_run_stops_once_a_retry_has_claimed_its_job(
+    clean_document_tables: None, monkeypatch: pytest.MonkeyPatch, retry_finished: bool
+) -> None:
+    user = create_or_update_user(email="ed@example.com", display_name="Ed", password="password")
+    project_id, _ = _insert_project(_body(), user.id)
+    job = create_job(
+        catalog_table="frame_types",
+        field_key="manufacturer",
+        operations=_rename(),
+        created_by=user.id,
+    )
+    real_process_project = option_jobs_service._process_project
+    after_retry: list[CatalogOptionJob | None] = []
+
+    def resume_after_retry(*args: Any, **kwargs: Any) -> CatalogOptionProjectResult:
+        monkeypatch.setattr(option_jobs_service, "_process_project", real_process_project)
+        _expire(job.id)
+        if retry_finished:
+            run_job(job.id)
+        else:
+            with transaction() as conn:
+                assert option_jobs_repository.claim_job(conn, job.id) is not None
+        after_retry.append(get_job(job.id))
+        return real_process_project(*args, **kwargs)
+
+    monkeypatch.setattr(option_jobs_service, "_process_project", resume_after_retry)
+
+    stalled = run_job(job.id)
+
+    assert after_retry[0] is not None
+    assert after_retry[0].status == ("completed" if retry_finished else "running")
+    # The stalled run changed neither the job nor the project.
+    assert stalled == after_retry[0] == get_job(job.id)
+    assert _active_manufacturers(project_id) == (["New", "Custom"] if retry_finished else ["Old", "Custom"])
+
+
+def test_stalled_run_holding_a_project_does_not_block_its_replacement(clean_document_tables: None) -> None:
+    """The replacement holds the job row the stalled run needs next, so waiting here would deadlock."""
+
+    user = create_or_update_user(email="ed@example.com", display_name="Ed", password="password")
+    project_id, _ = _insert_project(_body(), user.id)
+    job = create_job(
+        catalog_table="frame_types",
+        field_key="manufacturer",
+        operations=_rename(),
+        created_by=user.id,
+    )
+
+    with transaction() as stalled, transaction() as replacement:
+        assert option_jobs_repository.get_project_for_update(stalled, project_id) is not None
+        replacement.execute("SET LOCAL lock_timeout = '1s'")
+        option_jobs_repository.register_projects(replacement, job.id, [{"id": project_id, "name": "Project"}])
+        assert option_jobs_repository.claim_project(replacement, job.id, project_id)
