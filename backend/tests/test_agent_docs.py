@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts.check_agent_docs import check_licensed_files, check_references, check_size_budgets, tracked_files
 
@@ -90,3 +91,19 @@ def test_pnpm_protections_stay_on() -> None:
     assert {"minimumReleaseAge: 1440", "minimumReleaseAgeStrict: true", "blockExoticSubdeps: true"} <= set(settings)
     # Without this, pnpm only warns when the Node version is not the one in package.json.
     assert "engineStrict: true" in settings
+
+
+def _published_to_network(compose: str) -> list[object]:
+    services = yaml.safe_load(compose)["services"].values()
+    ports = [port for service in services for port in service.get("ports", [])]
+    return [port for port in ports if not str(port).startswith("127.0.0.1:")]
+
+
+def test_local_services_are_not_published_to_the_network() -> None:
+    exposed = _published_to_network((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    assert exposed == [], f"docker-compose.yml: write each of these as 127.0.0.1:<host>:<container>: {exposed}"
+
+
+@pytest.mark.parametrize("port", ['"5433:5432"', "5433:5432/tcp", "{target: 5432, published: 5433}"])
+def test_a_port_without_a_local_address_is_found(port: str) -> None:
+    assert len(_published_to_network(f"services: {{db: {{ports: [{port}]}}}}")) == 1
