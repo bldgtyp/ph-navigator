@@ -623,3 +623,72 @@ def test_job_that_stops_on_an_error_keeps_the_totals_it_reached(
 
     assert (failed.status, failed.error) == ("failed", "connection lost")
     assert (failed.result.projects_touched, failed.result.refs_rewritten) == (1, 1)
+
+
+def test_retry_completes_when_its_failed_project_was_deleted(
+    clean_document_tables: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Otherwise the job fails on every retry and blocks its catalog (#196)."""
+
+    user = create_or_update_user(email="ed@example.com", display_name="Ed", password="password")
+    project_id, _ = _insert_project(_body(), user.id)
+    job = create_job(
+        catalog_table="frame_types",
+        field_key="manufacturer",
+        operations=_rename(),
+        created_by=user.id,
+    )
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise ValueError("bad document")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(option_jobs_service, "rewrite_document_options", fail)
+        assert run_job(job.id).status == "failed"
+    with transaction() as conn:
+        conn.execute("UPDATE projects SET deleted_at = now() WHERE id = %s", (project_id,))
+
+    retried = run_job(job.id)
+
+    assert (retried.status, retried.result.failures) == ("completed", 0)
+    assert [(result.status, result.error) for result in retried.project_results] == [("completed", None)]
+    assert get_unresolved_job("frame_types") is None
+
+
+def test_retry_closes_an_interrupted_project_that_no_longer_matches(
+    clean_document_tables: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = create_or_update_user(email="ed@example.com", display_name="Ed", password="password")
+    project_id, version_id = _insert_project(_body(), user.id)
+    job = create_job(
+        catalog_table="frame_types",
+        field_key="manufacturer",
+        operations=_rename(),
+        created_by=user.id,
+    )
+
+    def stop(*args: object, **kwargs: object) -> None:
+        raise _ProcessStopped
+
+    with monkeypatch.context() as patch:
+        patch.setattr(option_jobs_service, "_process_project", stop)
+        with pytest.raises(_ProcessStopped):
+            run_job(job.id)
+    _expire(job.id)
+    relabelled = _body()
+    relabelled.tables.project_frames = []
+    relabelled.tables.manufacturer_filters = None
+    with transaction() as conn:
+        document_repository.upsert_draft(
+            conn,
+            version_id,
+            user.id,
+            relabelled,
+            document_etag(relabelled),
+            next_draft_etag(relabelled),
+        )
+
+    retried = run_job(job.id)
+
+    assert (retried.status, retried.processed_projects) == ("completed", 1)
+    assert [(result.project_id, result.status) for result in retried.project_results] == [(project_id, "completed")]
