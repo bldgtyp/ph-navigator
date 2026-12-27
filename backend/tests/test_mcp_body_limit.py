@@ -7,14 +7,16 @@ limit can be small.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
 import pytest
+from starlette.types import Message, Receive, Scope, Send
 
 from config import Settings
-from features.mcp.body_limit import McpBodyLimit
+from features.mcp.body_limit import McpBodyLimit, limited_mcp_http_app
 from features.mcp.server import build_mcp_server
 from tests.test_mcp import ORIGIN, clean_mcp_tables, create_project, signed_in_client
 
@@ -45,7 +47,7 @@ def _token() -> str:
 @asynccontextmanager
 async def _mcp_client(token: str) -> AsyncIterator[httpx.AsyncClient]:
     server = build_mcp_server()
-    app = McpBodyLimit(server.streamable_http_app(), max_bytes=LIMIT)
+    app = limited_mcp_http_app(server, max_bytes=LIMIT)
     async with (
         server.session_manager.run(),
         httpx.AsyncClient(
@@ -73,41 +75,41 @@ def _assert_too_large(response: httpx.Response) -> None:
 
 
 @pytest.mark.asyncio
-async def test_body_at_the_limit_runs_and_one_byte_over_is_refused(clean_mcp_tables: None) -> None:
+@pytest.mark.parametrize("headers", [{}, {"Content-Length": "10"}], ids=["no-length", "understated-length"])
+async def test_body_at_the_limit_runs_and_one_byte_over_is_refused(
+    clean_mcp_tables: None, headers: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    async def chunks(size: int) -> AsyncIterator[bytes]:
+        body = _padded_tools_list(size)
+        yield body[:LIMIT]
+        yield body[LIMIT:]
+
     async with _mcp_client(_token()) as client:
-        at_limit = await client.post("/", content=_padded_tools_list(LIMIT))
-        over = await client.post("/", content=_padded_tools_list(LIMIT + 1))
+        at_limit = await client.post("/", content=chunks(LIMIT), headers=headers)
+        over = await client.post("/", content=chunks(LIMIT + 1), headers=headers)
 
     assert at_limit.status_code == 200
     assert at_limit.json()["result"]["tools"]
     _assert_too_large(over)
+    # A refusal is the client's mistake, not a server failure.
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("headers", "bytes_read"),
-    [({}, LIMIT + CHUNK), ({"Content-Length": "10"}, LIMIT + CHUNK), ({"Content-Length": str(LIMIT * 4)}, 0)],
-    ids=["no-length", "understated-length", "declared-too-large"],
-)
-async def test_streamed_body_is_refused_while_reading(
-    clean_mcp_tables: None, headers: dict[str, str], bytes_read: int
-) -> None:
-    body = _padded_tools_list(LIMIT * 4)
+async def test_oversized_body_is_refused_while_reading(clean_mcp_tables: None) -> None:
     sent = 0
 
     async def chunks() -> AsyncIterator[bytes]:
         nonlocal sent
-        for start in range(0, len(body), CHUNK):
+        for _ in range(4 * LIMIT // CHUNK):
             sent += CHUNK
-            yield body[start : start + CHUNK]
+            yield b" " * CHUNK
 
     async with _mcp_client(_token()) as client:
-        request = client.build_request("POST", "/", content=chunks(), headers=headers)
-        assert request.headers.get("Content-Length") == headers.get("Content-Length")
-        response = await client.send(request)
+        response = await client.post("/", content=chunks())
 
     _assert_too_large(response)
-    assert sent == bytes_read
+    assert sent == LIMIT + CHUNK
 
 
 @pytest.mark.asyncio
@@ -120,6 +122,24 @@ async def test_unauthenticated_request_is_refused_before_its_body_is_read(clean_
         response = await client.post("/", content=unread())
 
     assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_other_methods_are_left_to_the_sdk() -> None:
+    """GET opens an event stream that listens for a disconnect; holding its body back would break it."""
+    seen: list[object] = []
+
+    async def inner(_scope: Scope, receive: Receive, _send: Send) -> None:
+        seen.append(receive)
+
+    async def receive() -> Message:
+        raise AssertionError("the limiter read a GET body")
+
+    async def send(_message: Message) -> None: ...
+
+    await McpBodyLimit(inner, max_bytes=LIMIT)({"type": "http", "method": "GET"}, receive, send)
+
+    assert seen == [receive]
 
 
 def test_limit_stays_above_the_largest_document_a_table_can_come_from() -> None:

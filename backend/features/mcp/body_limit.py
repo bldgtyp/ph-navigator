@@ -1,4 +1,4 @@
-"""Request body limit for the mounted MCP app.
+"""Request body limit for the MCP HTTP app.
 
 The MCP SDK reads a whole request into memory and parses it before any tool can
 check anything, and has no size setting of its own. The API is one process, so
@@ -7,26 +7,35 @@ one oversized call would be everyone's problem.
 
 from __future__ import annotations
 
+from collections import deque
+
 import structlog
+from mcp.server.fastmcp import FastMCP
 from mcp.types import INVALID_REQUEST, ErrorData, JSONRPCError
 from starlette import status
-from starlette.datastructures import Headers
+from starlette.applications import Starlette
+from starlette.authentication import UnauthenticatedUser
+from starlette.middleware import Middleware
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 log = structlog.get_logger(__name__)
 
 
+def limited_mcp_http_app(server: FastMCP, *, max_bytes: int) -> Starlette:
+    """The server's HTTP app, answering 413 to any call larger than `max_bytes`."""
+    app = server.streamable_http_app()
+    # Last is innermost: after the SDK's authentication, so the limiter can see who is calling.
+    app.user_middleware.append(Middleware(McpBodyLimit, max_bytes=max_bytes))
+    return app
+
+
 class McpBodyLimit:
-    """Answer 413 once a request body passes `max_bytes`, without reading the rest.
+    """Hold a call back until its whole body has arrived within the limit.
 
-    The check runs inside `receive`, so a body is only measured when the MCP app
-    asks for it: a request without a valid token still gets its 401 unread.
-    Bytes are always counted, because `Content-Length` can be absent or wrong.
-
-    Past the limit the app is told the client disconnected. A shortened body
-    would be worse: a complete call followed by padding would still run. The SDK
-    turns that disconnect into a 500, which is dropped in favour of the 413.
+    Bytes are counted rather than trusting `Content-Length`, which can be absent
+    or wrong. An unauthenticated call passes straight through: the SDK answers
+    401 without reading its body. Only POST carries MCP messages.
     """
 
     def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
@@ -34,38 +43,28 @@ class McpBodyLimit:
         self.max_bytes = max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] != "http" or scope["method"] != "POST" or isinstance(scope.get("user"), UnauthenticatedUser):
             await self.app(scope, receive, send)
             return
 
-        declared = Headers(scope=scope).get("content-length", "")
-        too_large = declared.isdecimal() and int(declared) > self.max_bytes
-        refused = False
-        response_started = False
+        held: deque[Message] = deque()
         received_bytes = 0
+        more_body = True
+        while more_body:
+            message = await receive()
+            received_bytes += len(message.get("body", b""))
+            if received_bytes > self.max_bytes:
+                log.warning("mcp.request_too_large", limit_bytes=self.max_bytes)
+                await self._too_large_response()(scope, receive, send)
+                return
+            held.append(message)
+            # Absent on a disconnect, which is passed on for the SDK to handle.
+            more_body = message.get("more_body", False)
 
-        async def limited_receive() -> Message:
-            nonlocal too_large, refused, received_bytes
-            if not too_large:
-                message = await receive()
-                received_bytes += len(message.get("body", b""))
-                too_large = received_bytes > self.max_bytes
-                if not too_large:
-                    return message
-            refused = True
-            return {"type": "http.disconnect"}
+        async def replay() -> Message:
+            return held.popleft() if held else await receive()
 
-        async def guarded_send(message: Message) -> None:
-            nonlocal response_started
-            if not refused:
-                response_started = True
-                await send(message)
-
-        await self.app(scope, limited_receive, guarded_send)
-
-        if refused and not response_started:
-            log.warning("mcp.request_too_large", limit_bytes=self.max_bytes)
-            await self._too_large_response()(scope, receive, send)
+        await self.app(scope, replay, send)
 
     def _too_large_response(self) -> Response:
         error = JSONRPCError(

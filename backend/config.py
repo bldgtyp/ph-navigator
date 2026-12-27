@@ -139,10 +139,11 @@ class Settings(BaseSettings):
 
     @property
     def mcp_max_request_bytes(self) -> int:
-        """Twice the document cap, so a whole-table `replace_table` call always fits.
+        """Twice the document cap, so a whole-table `replace_table` call fits.
 
-        The cap measures compact JSON; clients may send the same table indented
-        (about 1.5 times the size). Derived, so raising the cap cannot leave this behind.
+        The cap measures compact JSON, which is how MCP clients send it; the rest is
+        headroom for spacing and the call itself. Indented JSON can use all of it when
+        the document is near the cap. Derived, so raising the cap cannot leave this behind.
         """
         return 2 * self.project_document_max_body_bytes
 
