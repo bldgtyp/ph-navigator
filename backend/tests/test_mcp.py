@@ -1601,7 +1601,7 @@ async def test_mcp_read_tools_return_document_and_structured_write_rejection(cle
             # The deployed mount carries the request body limit (behaviour: test_mcp_body_limit.py).
             oversized = await http_client.post(
                 "/mcp/",
-                content=b" " * (settings.mcp_max_request_bytes + 1),
+                content=b" " * (settings.max_request_body_bytes + 1),
                 headers={"Accept": "application/json", "Content-Type": "application/json"},
             )
     assert oversized.status_code == 413
