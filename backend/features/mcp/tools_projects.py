@@ -177,6 +177,7 @@ def tool_delete_project(project_id: str, ctx: Context, *, allow_env_token: bool)
             default_code="project_delete_failed",
             default_message="Project delete failed.",
             default_recoverability="fatal",
+            recoverability_by_code={"project_not_found": "refresh"},
         )
 
 

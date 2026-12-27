@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -18,7 +18,12 @@ from features.access.capabilities import ADMIN_USERS_MANAGE, PROJECT_ACCESS_ALL
 from features.auth import repository as auth_repository
 from features.auth.service import create_or_update_user
 from features.mcp.tools_documents import tool_get_document
-from features.mcp.tools_projects import tool_get_project
+from features.mcp.tools_projects import (
+    tool_delete_project,
+    tool_get_project,
+    tool_hard_delete_project,
+    tool_restore_project,
+)
 from main import app
 
 ORIGIN = "http://localhost:5173"
@@ -239,6 +244,38 @@ def test_mcp_hides_deletion_details_from_issuer_without_project_access(
     assert error["code"] == "project_not_found"
     assert error["recoverability"] == "refresh"
     assert "hard_delete_after" not in json.dumps(error)
+
+
+def test_mcp_lifecycle_tools_tell_issuer_without_project_access_to_refresh(
+    owned_project: OwnedProject,
+    stranger_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    issued = stranger_client.post(
+        "/api/v1/agent-tokens",
+        headers={"Origin": ORIGIN},
+        json={"label": "Lifecycle hint regression", "scopes": ["project:read", "project:write"]},
+    )
+    assert issued.status_code == 201, issued.text
+    monkeypatch.setenv("PHN_MCP_TOKEN", issued.json()["token"])
+    project_id = owned_project.project_id
+    ctx = cast(Context, None)
+    calls: dict[str, Callable[[], object]] = {
+        "delete_project": lambda: tool_delete_project(project_id, ctx, allow_env_token=True),
+        "restore_project": lambda: tool_restore_project(project_id, ctx, allow_env_token=True),
+        "hard_delete_project": lambda: tool_hard_delete_project(
+            project_id, "Ed Private House", "2601", ctx, allow_env_token=True
+        ),
+    }
+
+    hints = {}
+    for name, call in calls.items():
+        with pytest.raises(ToolError) as exc_info:
+            call()
+        error = json.loads(str(exc_info.value))
+        hints[name] = (error["code"], error["recoverability"])
+
+    assert hints == dict.fromkeys(calls, ("project_not_found", "refresh"))
 
 
 def test_owner_can_read_and_edit_owned_project(
