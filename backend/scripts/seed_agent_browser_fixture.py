@@ -17,7 +17,16 @@ from features.auth import repository as auth_repository
 from features.auth.passwords import verify_password
 from features.auth.service import create_or_update_user
 from features.project_document import repository as document_repository
-from features.project_document.document import ProjectDocumentV1, RoomRow, RoomsTableEnvelope
+from features.project_document.document import (
+    ApertureElement,
+    ApertureElementFrames,
+    ApertureTypeEntry,
+    ProjectDocumentV1,
+    ProjectFrame,
+    ProjectGlazing,
+    RoomRow,
+    RoomsTableEnvelope,
+)
 from features.project_document.templates import empty_project_document
 from features.project_document.validation import body_size_bytes, document_etag, next_draft_etag, validate_document
 from features.project_status import repository as status_repository
@@ -109,7 +118,7 @@ def seed_agent_browser_fixture(
         phius_number=None,
         phius_dropbox_url=None,
     )
-    saved_body = empty_project_document(payload)
+    saved_body = _with_aperture(empty_project_document(payload))
     draft_body = _dirty_rooms_draft(saved_body)
     base_version_etag = document_etag(saved_body)
 
@@ -208,7 +217,7 @@ def _ready_fixture(
             return None
 
         draft = document_repository.get_draft(conn, project["active_version_id"], user["id"])
-        if draft is None or not _has_seeded_dirty_room(draft["body"]):
+        if draft is None or not _has_fixture_rows(draft["body"]):
             return None
 
         # Repair path: an existing fixture predating the milestone seed still
@@ -249,18 +258,51 @@ def _ensure_fixture_status_items(conn: Connection[Any], project_id: UUID, user_i
         )
 
 
-def _has_seeded_dirty_room(body: object) -> bool:
+def _has_fixture_rows(body: object) -> bool:
     if not isinstance(body, dict):
         return False
-    body_dict = cast(dict[str, Any], body)
-    tables = body_dict.get("tables")
+    tables = cast(dict[str, Any], body).get("tables")
     if not isinstance(tables, dict):
         return False
-    rooms = tables.get("rooms")
-    if not isinstance(rooms, dict):
-        return False
-    rows = rooms.get("rows")
-    return isinstance(rows, list) and any(isinstance(row, dict) and row.get("id") == "rm_agent_browser" for row in rows)
+    tables_dict = cast(dict[str, Any], tables)
+    rooms = tables_dict.get("rooms")
+    room_rows = cast(dict[str, Any], rooms).get("rows") if isinstance(rooms, dict) else None
+    return _has_row(room_rows, "rm_agent_browser") and _has_row(tables_dict.get("apertures"), "apt_agent_browser")
+
+
+def _has_row(rows: object, row_id: str) -> bool:
+    return isinstance(rows, list) and any(
+        isinstance(row, dict) and cast(dict[str, Any], row).get("id") == row_id for row in rows
+    )
+
+
+def _with_aperture(body: ProjectDocumentV1) -> ProjectDocumentV1:
+    """Add one glazed aperture: the U-Values page has no row to expand without it."""
+
+    frame = ProjectFrame(
+        id="pfrm_agent_browser", name="Agent Browser Frame", width_mm=80.0, u_value_w_m2k=1.0, psi_g_w_mk=0.04
+    )
+    glazing = ProjectGlazing(id="pglz_agent_browser", name="Agent Browser Glazing", u_value_w_m2k=0.8, g_value=0.5)
+    aperture = ApertureTypeEntry(
+        id="apt_agent_browser",
+        name="Agent Browser Window",
+        row_heights_mm=[1000.0],
+        column_widths_mm=[1000.0],
+        elements=[
+            ApertureElement(
+                id="aptel_agent_browser",
+                name="Lite",
+                row_span=(0, 0),
+                column_span=(0, 0),
+                frames=ApertureElementFrames(top=frame.id, right=frame.id, bottom=frame.id, left=frame.id),
+                glazing_id=glazing.id,
+            )
+        ],
+    )
+    tables = body.tables.model_copy(
+        update={"project_frames": [frame], "project_glazings": [glazing], "apertures": [aperture]}
+    )
+    return validate_document(body.model_copy(update={"tables": tables}).model_dump(mode="json"))
 
 
 def _dirty_rooms_draft(saved_body: ProjectDocumentV1) -> ProjectDocumentV1:

@@ -7,7 +7,7 @@ from scripts.ensure_agent_browser import (
     Endpoint,
     _agent_fixture_identity,
 )
-from scripts.seed_agent_browser_fixture import _has_seeded_dirty_room
+from scripts.seed_agent_browser_fixture import _has_fixture_rows
 
 
 def test_endpoint_requires_expected_status_and_application_marker() -> None:
@@ -44,9 +44,12 @@ def test_agent_fixture_identity_is_stable_and_isolated(monkeypatch) -> None:
     assert first != second
 
 
-def test_fixture_health_requires_seeded_dirty_room() -> None:
-    assert _has_seeded_dirty_room({"tables": {"rooms": {"rows": [{"id": "rm_agent_browser"}]}}})
-    assert not _has_seeded_dirty_room({"tables": {"rooms": {"rows": []}}})
+def test_fixture_health_requires_seeded_room_and_aperture() -> None:
+    rooms = {"rows": [{"id": "rm_agent_browser"}]}
+    apertures = [{"id": "apt_agent_browser"}]
+    assert _has_fixture_rows({"tables": {"rooms": rooms, "apertures": apertures}})
+    assert not _has_fixture_rows({"tables": {"rooms": {"rows": []}, "apertures": apertures}})
+    assert not _has_fixture_rows({"tables": {"rooms": rooms, "apertures": []}})
 
 
 def _identity_for(monkeypatch, thread_id: str):
