@@ -6,7 +6,8 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import cast
+from datetime import UTC, datetime
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -19,6 +20,7 @@ from psycopg.types.json import Jsonb
 from database import connection, transaction
 from features.access import repository as access_repository
 from features.access.capabilities import ADMIN_USERS_MANAGE
+from features.auth import repository as auth_repository
 from features.auth.service import create_or_update_user
 from features.project_document.document import CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION
 from features.projects import repository as project_repository
@@ -616,13 +618,14 @@ def test_restore_waiting_on_a_failed_hard_delete_is_refused(clean_project_tables
     project = create_project(client)
     project_id = UUID(cast(str, project["id"]))
     restores: list[Future[object]] = []
+    waited: list[bool] = []
 
     with ThreadPoolExecutor(max_workers=1) as pool:
 
         class _RestoreArrivesDuringDelete(_FailingStorage):
             def delete_objects(self, object_keys: list[str]) -> _FakeDeleteObjectsResult:
                 restores.append(pool.submit(restore_project, project_id, user, None))
-                _wait_for_blocked_query()
+                waited.append(_wait_for_blocked_query())
                 return super().delete_objects(object_keys)
 
         with pytest.raises(HTTPException):
@@ -635,7 +638,10 @@ def test_restore_waiting_on_a_failed_hard_delete_is_refused(clean_project_tables
         with pytest.raises(HTTPException) as refused:
             restores[0].result(timeout=5)
 
-    assert cast(dict[str, object], refused.value.detail)["error_code"] == "project_restore_expired"
+    assert waited == [True]
+    detail = cast(dict[str, Any], refused.value.detail)
+    assert detail["error_code"] == "project_restore_expired"
+    assert datetime.fromisoformat(detail["details"]["hard_delete_after"]) <= datetime.now(UTC)
 
 
 def test_restore_begun_before_a_failed_hard_delete_is_refused(clean_project_tables: None) -> None:
@@ -653,7 +659,7 @@ def test_restore_begun_before_a_failed_hard_delete_is_refused(clean_project_tabl
         assert project_repository.restore_project(restore_conn, project_id) is None
 
 
-def _wait_for_blocked_query() -> None:
+def _wait_for_blocked_query() -> bool:
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         with connection() as conn:
@@ -665,9 +671,31 @@ def _wait_for_blocked_query() -> None:
                 """
             ).fetchone()
         if row and row["blocked"]:
-            return
+            return True
         time.sleep(0.02)
-    raise AssertionError("No query waited on the hard delete's lock.")
+    return False
+
+
+def test_failed_audit_write_does_not_undo_the_restore_block(
+    clean_project_tables: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = signed_in_client()
+    user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
+    project = create_project(client)
+    project_id = UUID(cast(str, project["id"]))
+    log_action = auth_repository.log_action
+
+    def _reject_failure_audit(*args: Any, **kwargs: Any) -> None:
+        if kwargs["action"] == "project_hard_delete_failed":
+            raise OperationalError("audit write failed")
+        log_action(*args, **kwargs)
+
+    monkeypatch.setattr("features.projects.service.auth_repository.log_action", _reject_failure_audit)
+    with pytest.raises(OperationalError):
+        hard_delete_project(project_id, _hard_delete_request(project), user=user, storage=_FailingStorage(raises=False))
+
+    restore = client.post(f"/api/v1/projects/{project_id}/restore", headers={"Origin": ORIGIN})
+    assert restore.status_code == 409
 
 
 @pytest.mark.parametrize(

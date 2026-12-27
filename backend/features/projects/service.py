@@ -372,7 +372,7 @@ def restore_project(project_id: UUID, user: UserPublic, request_meta: Request | 
     ``api_error(404, "project_not_found")``.
     """
     with transaction() as conn:
-        current = repository.get_project_by_id_including_deleted(conn, project_id)
+        current = repository.lock_project_including_deleted(conn, project_id)
         if current is None:
             raise api_error(status.HTTP_404_NOT_FOUND, "project_not_found", "Project not found.")
         _ensure_project_owner(current, user)
@@ -507,7 +507,7 @@ def hard_delete_project(
     """
     with transaction() as conn:
         current = _confirmed_hard_delete_target(
-            repository.get_project_by_id_including_deleted(conn, project_id), payload, user
+            repository.lock_project_including_deleted(conn, project_id), payload, user
         )
         deleted_at = current["deleted_at"]
         if deleted_at is None:
@@ -568,9 +568,11 @@ def hard_delete_project(
                 raise Rollback()
         if storage_summary.failed_object_keys:
             repository.close_restore_window(conn, project_id)
-            log_outcome(conn, "project_hard_delete_failed", storage_summary)
 
     if storage_summary.failed_object_keys:
+        # Its own transaction: a failed audit write must not undo the restore block.
+        with transaction() as conn:
+            log_outcome(conn, "project_hard_delete_failed", storage_summary)
         raise api_error(
             status.HTTP_409_CONFLICT,
             "project_hard_delete_storage_partial_failure",
