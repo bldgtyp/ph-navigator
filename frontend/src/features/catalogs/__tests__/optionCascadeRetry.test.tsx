@@ -119,6 +119,26 @@ test("the old failure stays hidden until the last check answers, but not for goo
   expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
 });
 
+test("a late answer to the last check does not end the next retry", async () => {
+  const getJob = vi.spyOn(api, "getCatalogOptionJob").mockResolvedValue(firstFailure);
+  await openAndRetry();
+  focusManager.setFocused(false);
+  let answerLastCheck: (job: CatalogOptionJob) => void = () => {};
+  getJob.mockReturnValue(new Promise((resolve) => (answerLastCheck = resolve)));
+  await wait(15_000);
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry project update" }));
+  await wait(0);
+  answerLastCheck(firstFailure);
+  await wait(0);
+  expect(screen.queryByText("First failure.")).toBeNull();
+
+  focusManager.setFocused(true);
+  getJob.mockResolvedValue({ ...firstFailure, status: "completed", error: null });
+  await wait(POLL_MS * 2);
+  expect(screen.getByText("Catalog update complete")).toBeVisible();
+});
+
 test("a result that has arrived is not checked again", async () => {
   const getJob = vi.spyOn(api, "getCatalogOptionJob").mockResolvedValue(firstFailure);
   await openAndRetry();

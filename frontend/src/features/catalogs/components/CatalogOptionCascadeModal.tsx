@@ -57,7 +57,11 @@ export function CatalogOptionCascadeProgressModal({
   const retryStarting = isRetryStarting(jobQuery.data);
   useEffect(() => {
     if (!retryStarting) return;
-    const showFailure = () => setRetriedFailure(null);
+    // Off once this retry is over, so a late answer cannot end the next one.
+    let current = true;
+    const showFailure = () => {
+      if (current) setRetriedFailure(null);
+    };
     // A hidden tab does not poll, so the retry may have started unseen: check
     // once more, but do not wait for an answer for good.
     const lastCheck = window.setTimeout(
@@ -66,6 +70,7 @@ export function CatalogOptionCascadeProgressModal({
     );
     const giveUp = window.setTimeout(showFailure, RETRY_START_MS + LAST_CHECK_MS);
     return () => {
+      current = false;
       window.clearTimeout(lastCheck);
       window.clearTimeout(giveUp);
     };
