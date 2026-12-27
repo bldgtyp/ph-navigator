@@ -552,6 +552,9 @@ describe("App", () => {
     expect(await screen.findByText("Can't be restored")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Project can no longer be restored.");
+
+    await user.click(screen.getByRole("button", { name: "Hide recently deleted projects" }));
+    expect(screen.queryByText("Can't be restored")).not.toBeInTheDocument();
   });
 
   test("renders a deleted project URL as gone", async () => {

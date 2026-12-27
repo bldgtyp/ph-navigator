@@ -62,7 +62,7 @@ export function DeletedProjectsPanel({
           {errorMessage(error, "Could not load deleted projects.")}
         </p>
       ) : null}
-      {isExpanded || restoreError ? (
+      {isExpanded ? (
         <div className="deleted-project-list" id="deleted-project-list">
           {isLoading ? <p className="deleted-project-empty">Loading deleted projects...</p> : null}
           {projects.map((project) => {
