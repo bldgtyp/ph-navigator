@@ -108,6 +108,12 @@ expects browser traffic from `www.ph-nav.com` or `ph-nav.com` to call
 
 ## Production Blueprint
 
+Auto sync is off for this Blueprint (`exs-d909mtu8bjmc7391dqjg`, since
+2026-12-27), so merging a change to `render.prod.yaml` changes nothing in Render.
+Set the same value on the service in the dashboard, then deploy. Keep auto sync
+off: with it on, such a merge rebuilds the service at once and skips the checks in
+Deploy Production (issue #179).
+
 `render.prod.yaml` is the committed production infrastructure contract. It
 contains only non-secret values because this repo is public. Secrets and
 account-identifying values stay `sync: false` and are entered in Render from

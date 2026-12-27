@@ -97,6 +97,8 @@ Setup it depends on (already provisioned; re-create if services are rebuilt):
 - Repo secrets `RENDER_DEPLOY_HOOK_API` / `RENDER_DEPLOY_HOOK_WEB` — the
   per-service deploy-hook URLs from the Render dashboard.
 - Auto-deploy off on both Render services (Blueprint + dashboard setting).
+- Auto sync off on the production Blueprint; see "Production Blueprint" in
+  `context/PRODUCTION_DEPLOYMENT.md`.
 
 GitHub Actions CI still runs on every pull request and on pushes to `main`
 (`.github/workflows/ci.yml`); that is verification, not deployment. Pushes to
