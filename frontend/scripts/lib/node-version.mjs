@@ -21,10 +21,11 @@ export function findNodeVersionViolations({ packageJson, workflows, blueprint })
     });
   }
 
-  const production = /key: NODE_VERSION\s+value: "?(\d+)\./.exec(blueprint)?.[1];
-  if (production !== major) {
+  const entries = blueprint.matchAll(/key: NODE_VERSION\s+value: ["']?(\d+)\./g);
+  const production = Array.from(entries, (match) => match[1]);
+  if (production.length === 0 || production.some((version) => version !== major)) {
     violations.push(
-      `render.prod.yaml: NODE_VERSION is ${production ?? "missing"}; it must be a Node ${major} ` +
+      `render.prod.yaml: NODE_VERSION is ${production.join(", ") || "missing"}; it must be a Node ${major} ` +
         "release, in the file and in the ph-navigator-web dashboard",
     );
   }

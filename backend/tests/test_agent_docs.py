@@ -84,7 +84,9 @@ def test_hosted_ci_runs_every_local_gate(job: str) -> None:
     assert missing == [], f"add these steps to .github/workflows/ci.yml: {missing}"
 
 
-def test_pnpm_supply_chain_protections_stay_on() -> None:
+def test_pnpm_protections_stay_on() -> None:
     settings = (ROOT / "frontend/pnpm-workspace.yaml").read_text(encoding="utf-8").splitlines()
     # A day's delay lets a hijacked release be pulled before it is installed here.
     assert {"minimumReleaseAge: 1440", "minimumReleaseAgeStrict: true", "blockExoticSubdeps: true"} <= set(settings)
+    # Without this, pnpm only warns when the Node version is not the one in package.json.
+    assert "engineStrict: true" in settings

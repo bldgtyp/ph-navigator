@@ -21,6 +21,11 @@ describe("findNodeVersionViolations", () => {
 
   it.each([
     ["on another major version", '- key: NODE_VERSION\n  value: "22.9.0"\n', "NODE_VERSION is 22"],
+    [
+      "wrong on a second service",
+      "- key: NODE_VERSION\n  value: '24.24.0'\n- key: NODE_VERSION\n  value: 22.9.0\n",
+      "NODE_VERSION is 24, 22",
+    ],
     ["missing", "", "NODE_VERSION is missing"],
   ])("reports a production version that is %s", (_label, blueprint, message) => {
     expect(findNodeVersionViolations({ ...agreeing, blueprint })).toEqual([
