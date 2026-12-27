@@ -18,10 +18,11 @@ do not make it part of default startup context.
 
 REST, OpenAPI-documented, served by FastAPI. JSON throughout.
 
-Every route refuses a request body larger than twice
-`PROJECT_DOCUMENT_MAX_BODY_BYTES` (16 MiB at the default) with `413
-request_body_too_large`, whether or not the caller is signed in. Some routes set
-a lower limit of their own. Files larger than this go to object storage through
+The server stops reading a request body past twice
+`PROJECT_DOCUMENT_MAX_BODY_BYTES` (16 MiB at the default) and answers `413
+request_body_too_large`, whether or not the caller is signed in. A route that
+answers without reading the body, such as logout, is unaffected. Some routes set
+a lower limit with their own error code; an upload past 16 MiB can get either. Files larger than this go to object storage through
 a signed URL, never through the API. `/mcp` applies the same limit with its own
 error; see [`../mcp.md`](../mcp.md).
 
