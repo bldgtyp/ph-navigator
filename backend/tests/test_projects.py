@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from psycopg import OperationalError
 from psycopg.errors import ForeignKeyViolation
 from psycopg.types.json import Jsonb
 
@@ -513,6 +514,27 @@ def test_hard_delete_keeps_stored_files_when_database_delete_fails(clean_project
     finally:
         with transaction() as conn:
             conn.execute("DROP TABLE test_hard_delete_blocker")
+
+    assert storage.deleted_keys == []
+    assert _hard_delete_row_counts(project_id) == {"projects": 1, "versions": 1, "assets": 1, "hbjson_files": 1}
+
+
+def test_hard_delete_keeps_stored_files_when_audit_write_fails(
+    clean_project_tables: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = signed_in_client()
+    user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
+    project = create_project(client)
+    project_id = UUID(cast(str, project["id"]))
+    _insert_model_file(project_id, user.id)
+    storage = _FakeProjectStorage()
+
+    def _reject_audit_write(*_args: object, **_kwargs: object) -> None:
+        raise OperationalError("audit write failed")
+
+    monkeypatch.setattr("features.projects.service.auth_repository.log_action", _reject_audit_write)
+    with pytest.raises(OperationalError):
+        hard_delete_project(project_id, _hard_delete_request(project), user=user, storage=storage)
 
     assert storage.deleted_keys == []
     assert _hard_delete_row_counts(project_id) == {"projects": 1, "versions": 1, "assets": 1, "hbjson_files": 1}

@@ -484,15 +484,16 @@ def hard_delete_project(
     Used only by dev/admin cleanup and MCP's explicitly confirmed
     hard-delete tool — never by normal dashboard routes. The first
     transaction confirms the target, soft-deletes it if needed, and
-    reads the storage manifest. The second deletes the rows and then,
-    before committing, the stored files. Rows go first so a database
-    error is raised while every file still exists; storage goes before
-    the commit so a storage failure rolls the rows back and leaves a
-    project to retry against. The cost is holding this project's row
-    locks during the R2 call. A lost connection at the final commit can
-    still leave rows without files; rerunning the hard delete finishes
-    the job. ``project_hard_delete_failed`` is logged in its own
-    transaction because the rollback would discard it. Raises
+    reads the storage manifest. The second deletes the rows, logs the
+    deletion and then, before committing, removes the stored files. All
+    SQL goes first so a database error is raised while every file still
+    exists; storage goes before the commit so a storage failure rolls
+    the rows back and leaves a project to retry against. The cost is
+    holding this project's row locks during the R2 call. A lost
+    connection at the final commit can still leave rows without files;
+    rerunning the hard delete finishes the job.
+    ``project_hard_delete_failed`` is logged in its own transaction
+    because the rollback would discard it. Raises
     ``api_error(404, "project_not_found")``,
     ``api_error(422, "project_delete_hard_confirmation_mismatch")``,
     ``api_error(409, "project_hard_delete_storage_partial_failure")``,
@@ -525,13 +526,6 @@ def hard_delete_project(
     with transaction() as conn:
         if not repository.hard_delete_project_rows(conn, project_id):
             raise api_error(status.HTTP_404_NOT_FOUND, "project_not_found", "Project not found.")
-        delete_result = resolved_storage.delete_objects(object_keys)
-        storage_summary = ProjectHardDeleteStorageSummary(
-            deleted_object_count=int(getattr(delete_result, "deleted_object_count", 0)),
-            failed_object_keys=list(getattr(delete_result, "failed_object_keys", [])),
-        )
-        if storage_summary.failed_object_keys:
-            raise Rollback()
         auth_repository.log_action(
             conn,
             action="project_hard_delete",
@@ -546,9 +540,19 @@ def hard_delete_project(
                 "name": current["name"],
                 "counts": counts.model_dump(),
                 "manifest": manifest,
-                "storage": storage_summary.model_dump(),
+                # True whenever this row survives: any failed key rolls it back.
+                "storage": ProjectHardDeleteStorageSummary(
+                    deleted_object_count=len(object_keys), failed_object_keys=[]
+                ).model_dump(),
             },
         )
+        delete_result = resolved_storage.delete_objects(object_keys)
+        storage_summary = ProjectHardDeleteStorageSummary(
+            deleted_object_count=int(getattr(delete_result, "deleted_object_count", 0)),
+            failed_object_keys=list(getattr(delete_result, "failed_object_keys", [])),
+        )
+        if storage_summary.failed_object_keys:
+            raise Rollback()
 
     if storage_summary.failed_object_keys:
         with transaction() as conn:
