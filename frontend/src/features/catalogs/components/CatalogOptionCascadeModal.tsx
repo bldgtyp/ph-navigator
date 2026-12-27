@@ -11,6 +11,7 @@ const POLL_MS = 750;
 // An accepted retry starts within a poll or two. Past this, it was lost with
 // the API process, so give the user Retry and Close back.
 const RETRY_START_MS = 10_000;
+const LAST_CHECK_MS = 5_000;
 
 export function CatalogOptionCascadeProgressModal({
   jobId,
@@ -47,20 +48,28 @@ export function CatalogOptionCascadeProgressModal({
     // Refused when the last retry started late: show what the job is doing now,
     // and drop the refusal so a later failure does not repeat it.
     onError: async () => {
+      const refused = jobQuery.data;
       const { data: job } = await refetchJob();
-      if (job && job.status !== "failed") retry.reset();
+      if (job?.finished_at !== refused?.finished_at) retry.reset();
     },
   });
 
+  const retryStarting = isRetryStarting(jobQuery.data);
   useEffect(() => {
-    if (retriedFailure === null) return;
-    const timer = window.setTimeout(() => {
-      setRetriedFailure(null);
-      // A hidden tab does not poll, so the retry may have started unseen.
-      void refetchJob();
-    }, RETRY_START_MS);
-    return () => window.clearTimeout(timer);
-  }, [retriedFailure, refetchJob]);
+    if (!retryStarting) return;
+    const showFailure = () => setRetriedFailure(null);
+    // A hidden tab does not poll, so the retry may have started unseen: check
+    // once more, but do not wait for an answer for good.
+    const lastCheck = window.setTimeout(
+      () => void refetchJob().finally(showFailure),
+      RETRY_START_MS,
+    );
+    const giveUp = window.setTimeout(showFailure, RETRY_START_MS + LAST_CHECK_MS);
+    return () => {
+      window.clearTimeout(lastCheck);
+      window.clearTimeout(giveUp);
+    };
+  }, [retryStarting, refetchJob]);
 
   if (jobQuery.isError) {
     return (
@@ -86,7 +95,6 @@ export function CatalogOptionCascadeProgressModal({
   }
 
   const job = jobQuery.data;
-  const retryStarting = isRetryStarting(job);
   const working =
     job === undefined || job.status === "pending" || job.status === "running" || retryStarting;
   const title = working

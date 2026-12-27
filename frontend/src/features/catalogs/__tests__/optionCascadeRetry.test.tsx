@@ -105,6 +105,46 @@ test("a retry that finished while the tab was hidden shows its result", async ()
   expect(screen.getByText("Catalog update complete")).toBeVisible();
 });
 
+test("the old failure stays hidden until the last check answers, but not for good", async () => {
+  const getJob = vi.spyOn(api, "getCatalogOptionJob").mockResolvedValue(firstFailure);
+  await openAndRetry();
+
+  focusManager.setFocused(false);
+  getJob.mockReturnValue(new Promise(() => {}));
+  await wait(11_000);
+  expect(screen.queryByText("First failure.")).toBeNull();
+
+  await wait(5_000);
+  expect(screen.getByText("First failure.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
+});
+
+test("a result that has arrived is not checked again", async () => {
+  const getJob = vi.spyOn(api, "getCatalogOptionJob").mockResolvedValue(firstFailure);
+  await openAndRetry();
+  getJob.mockResolvedValue({ ...firstFailure, status: "completed", error: null });
+  await wait(POLL_MS * 2);
+  expect(screen.getByText("Catalog update complete")).toBeVisible();
+
+  getJob.mockClear();
+  await wait(20_000);
+  expect(getJob).not.toHaveBeenCalled();
+});
+
+test("a refused retry shows only the failure that came after it", async () => {
+  const getJob = vi.spyOn(api, "getCatalogOptionJob").mockResolvedValue(firstFailure);
+  await openAndRetry();
+  await wait(10_000);
+
+  getJob.mockResolvedValue(failedJob("Second failure.", "2026-01-01T00:01:00Z"));
+  vi.mocked(api.retryCatalogOptionJob).mockRejectedValueOnce(new Error("refused"));
+  fireEvent.click(screen.getByRole("button", { name: "Retry project update" }));
+  await wait(POLL_MS);
+
+  expect(screen.getByText("Second failure.")).toBeVisible();
+  expect(screen.queryByText("refused")).toBeNull();
+});
+
 test("a retry refused because the last one started late shows the job's progress", async () => {
   const getJob = vi.spyOn(api, "getCatalogOptionJob").mockResolvedValue(firstFailure);
   await openAndRetry();
