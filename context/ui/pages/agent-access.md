@@ -32,6 +32,9 @@ flow. The page:
 - labels the opt-in `project:create` as **Create new projects owned by your
   account**, and adds to the approval note that the agent can create projects
   without asking again;
+- labels the opt-in `catalog:write` as **Add rows to the shared material, frame,
+  and glazing libraries**, and adds to the approval note that the agent can add
+  them, for every project, without asking again;
 - shows a prominent warning when the account has tenant-wide
   `projects.access.all` reach and the grant includes `project:read`;
 - permits exactly one **Approve** or **Deny** decision while the request is

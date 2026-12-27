@@ -12,7 +12,15 @@ from features.assets.models import AssetRow
 from features.project_status.models import StatusItemPublic
 from features.projects.models import ProjectSummary, ProjectVersionPublic
 
-McpScope = Literal["project:read", "project:write", "asset:read", "asset:write", "catalog:read", "project:create"]
+McpScope = Literal[
+    "project:read",
+    "project:write",
+    "asset:read",
+    "asset:write",
+    "catalog:read",
+    "project:create",
+    "catalog:write",
+]
 McpRecoverability = Literal["retry", "refresh", "reauthenticate", "forbidden", "fatal"]
 McpDeviceAuthorizationStatus = Literal["pending", "approved", "denied", "expired", "redeemed"]
 READ_ONLY_SCOPES: tuple[McpScope, ...] = ("project:read",)
@@ -20,9 +28,10 @@ READ_ONLY_SCOPES: tuple[McpScope, ...] = ("project:read",)
 # It deliberately excludes the opt-in scopes below: a caller must name them.
 ALL_MCP_SCOPES: tuple[McpScope, ...] = ("project:read", "project:write", "asset:read", "asset:write", "catalog:read")
 # Scopes valid only on user-scoped tokens and only when requested by name.
-# `project:create` lets an agent create projects owned by its issuer; it is
-# refused on project-scoped tokens (service check plus a DB CHECK).
-USER_TOKEN_ONLY_SCOPES: tuple[McpScope, ...] = ("project:create",)
+# `project:create` lets an agent create projects owned by its issuer;
+# `catalog:write` lets it add rows to the shared catalogs. Both are refused on
+# project-scoped tokens (service check plus a DB CHECK each).
+USER_TOKEN_ONLY_SCOPES: tuple[McpScope, ...] = ("project:create", "catalog:write")
 GRANTABLE_USER_SCOPES: tuple[McpScope, ...] = ALL_MCP_SCOPES + USER_TOKEN_ONLY_SCOPES
 
 

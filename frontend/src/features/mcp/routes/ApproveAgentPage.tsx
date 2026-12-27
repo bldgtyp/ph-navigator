@@ -22,6 +22,7 @@ export function ApproveAgentPage({ session }: { session: AuthSession }) {
   const hasTenantWideReach = session.capabilities.includes(PROJECT_ACCESS_ALL);
   const hasProjectRead = authorization?.scopes.includes("project:read");
   const canCreateProjects = authorization?.scopes.includes("project:create");
+  const canWriteCatalogs = authorization?.scopes.includes("catalog:write");
 
   const handleSignOut = () => {
     const next = encodeURIComponent(`/approve-agent?code=${userCode}`);
@@ -98,6 +99,9 @@ export function ApproveAgentPage({ session }: { session: AuthSession }) {
                     : "Approval creates a revocable credential valid for one year to read the shared material, frame, and glazing libraries."}{" "}
                   {canCreateProjects
                     ? "It can also create new projects, owned by your account, without asking again. "
+                    : null}
+                  {canWriteCatalogs
+                    ? "It can also add materials, frames, and glazings to the shared libraries, for every project, without asking again. "
                     : null}
                   The secret is delivered only to the requesting agent.
                 </p>

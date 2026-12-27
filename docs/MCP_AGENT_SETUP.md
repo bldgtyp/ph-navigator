@@ -142,6 +142,12 @@ asset:write --scope project:create --credentials <separate file>`; without
 `--credentials` it would replace the everyday `~/.config/phn/credentials.json`).
 Request it only for a task that creates projects, such as a migration load.
 
+The same applies to `catalog:write`, which `preview_catalog_import` and
+`commit_catalog_import` need to add rows to the shared frame, glazing and
+material catalogs. Every project sees those rows and no MCP tool can change or
+remove them, so request the scope only for a task that adds catalog rows, and
+show the user the preview before committing.
+
 Never ask the user to copy a token, inspect the credential's token field, put a
 token in command arguments, or store one in a project folder or committed
 configuration.

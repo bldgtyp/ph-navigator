@@ -19,8 +19,8 @@ PH-Navigator accepts two MCP bearer-token principals:
 - **User-scoped agent tokens** apply the same scope strings across every
   project their issuing user can currently access.
 
-Project/asset grants must include `project:read`; write-capable tokens also include
-`project:write`. Every project-scoped tool re-checks the current token record at
+Project/asset grants must include `project:read`; tokens that write project data also
+include `project:write`. Every project-scoped tool re-checks the current token record at
 call time, so revoked or expired tokens fail closed before a write or commit
 runs. Both principal types act as their issuing user: read/data tools intersect
 token scope with the issuer's current owner-or-`projects.access.all` reach. A
@@ -53,6 +53,17 @@ project is owned by the token's issuer. It is opt-in and user-token-only:
   `project_id`.
 - It needs `project:read` like every project grant, and grants nothing else:
   writing into the new project still needs `project:write` / `asset:write`.
+
+`catalog:write` permits a user-scoped token to add rows to the shared frame,
+glazing and material catalogs through `preview_catalog_import` and
+`commit_catalog_import`. It is opt-in and user-token-only on the same terms as
+`project:create`: outside `ALL_MCP_SCOPES`, requested by name, shown to the
+approving human, refused on project tokens by the service and by a database
+CHECK (`ck_mcp_tokens_catalog_write_user_only`, migration `20261227_0017`), and
+granted together with `project:read`. Both tools also check that the issuer
+still holds the `catalog.edit` capability on every call. No MCP tool edits or
+removes a catalog row: every project shares them, so that stays a human action
+in the UI.
 
 Project-document writes land in the issuing editor's draft, not directly in the
 saved version. The normal write loop is:
@@ -118,6 +129,7 @@ project id exists.
 | `create_status_items`, `update_status_item` | `project:write` |
 | `delete_project`, `restore_project`, `hard_delete_project` | `project:write` |
 | `create_project` | `project:create` on a user-scoped token (project tokens are refused with `mcp_project_scope_mismatch`) |
+| `preview_catalog_import`, `commit_catalog_import` | `catalog:write` on a user-scoped token whose issuer holds `catalog.edit` (project tokens are refused with `mcp_project_scope_mismatch`) |
 | HBJSON model/file tools | project access; write tools require write scope |
 
 ## Registered Tool Names
@@ -134,6 +146,7 @@ once, and every name here must be registered by `build_mcp_server`.
 - `bulk_detach`
 - `calculate_aperture_u_values`
 - `change_custom_field_type`
+- `commit_catalog_import`
 - `complete_asset_uploads`
 - `create_asset_upload_intents`
 - `create_hbjson_file`
@@ -178,6 +191,7 @@ once, and every name here must be registered by `build_mcp_server`.
 - `list_projects`
 - `list_status_items`
 - `list_versions`
+- `preview_catalog_import`
 - `preview_replace_table`
 - `query_unfinished_envelope_work`
 - `rename_custom_field`
@@ -363,6 +377,47 @@ exception: `cert_programs` omitted or `null` means an empty list (the published
 default is `[]`). Scope is checked before these structured arguments are
 validated; project and item ids are parsed first.
 
+### Catalog Import
+
+These two tools add rows to a shared catalog through the services behind the
+browser's **Import JSON…**, with the same row rules, option handling and audit
+rows. They write the catalog directly; there is no draft.
+
+- `preview_catalog_import(catalog, rows)` is a dry run. `catalog` is
+  `frame_types`, `glazing_types` or `materials`. `rows` is a list of 1 to 500
+  row objects; the tool supplies the import file's `kind` and current
+  `schema_version`. It returns `catalog`, `preview_token`, `schema_version`,
+  `counts`, `warnings`, `errors` and `rows_preview` (the first 50 rows).
+  `warnings` and `errors` are grouped by reason with `row_indices`.
+- `commit_catalog_import(catalog, preview_token)` inserts the previewed rows in
+  one transaction and returns `catalog`, `inserted`, `inserted_ids` and
+  `skipped_conflict_ids` (ids already taken, by another write since the preview or
+  by an earlier row in the same batch). Created
+  rows carry the token's issuer as `created_by`.
+
+Read the preview before committing:
+
+- Errored rows are left out of the commit; the rest still land.
+- A number that cannot be read or is out of range is blanked with a warning.
+  Text fields must be JSON strings: any other type is blanked with **no**
+  warning, so send `"78"`, not `78`.
+- `new_option:<field>` marks a single-select value that is not an existing
+  option. The commit adds it, unless it differs from an existing option only in
+  case: then the row keeps your spelling, no option is added, and later edits of
+  that row are refused with `catalog_option_unknown`. Copy existing options
+  exactly, and check every flagged value before committing.
+- Frame and glazing names are composed from the other fields; a `name` you send
+  is ignored. Materials need a `name` and a known `category`.
+- Rows match existing ones by `id` only. A row without an `id` is always new,
+  even when an identical row exists, so list the catalog before importing.
+
+A preview token works once, for the issuer who made it and the same catalog, for
+10 minutes, and is lost if the server restarts. A used, expired or unknown token
+returns `catalog_import_token_missing` / `refresh`: preview again. If a commit's
+response was lost, list the catalog first, because the rows may already be there.
+Another user's token returns `catalog_import_token_forbidden` / `forbidden`, and
+an issuer without `catalog.edit` gets `forbidden` / `forbidden`.
+
 ### Envelope, Aperture, Assets, Climate, And HBJSON
 
 The MCP server also exposes read/report tools for envelope assemblies, project
@@ -383,7 +438,7 @@ Signed-in users issue, list, and revoke account-level agent tokens through:
 Agent tokens default to a 365-day expiry. They have no fixed `project_id` and
 are re-checked against the issuing user's current project reach on every call.
 Only these user-scoped tokens (issued directly or through the device flow) may
-carry `project:create`, and only when it is requested by name.
+carry `project:create` or `catalog:write`, and only when requested by name.
 The account menu's **My agent tokens** page lists and revokes them. Interactive
 device authorization avoids exposing the plaintext token to the approving
 human:

@@ -150,7 +150,8 @@ def main() -> None:
         choices=list(GRANTABLE_USER_SCOPES),
         dest="scopes",
         help=(
-            "Repeat to override the default full agent scopes. project:create is opt-in and never part of the default."
+            "Repeat to override the default full agent scopes. project:create and catalog:write are opt-in "
+            "and never part of the default."
         ),
     )
     parser.add_argument(

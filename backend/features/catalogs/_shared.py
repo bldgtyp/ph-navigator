@@ -202,7 +202,7 @@ def log_catalog_action(
     conn: Connection[Any],
     action: str,
     user: UserPublic,
-    request: Request,
+    request: Request | None,
     *,
     catalog_table: str,
     record_id: str,
@@ -212,7 +212,8 @@ def log_catalog_action(
     """Record a catalog write to ``user_action_log``.
 
     The audit trail keeps "who changed what when" across BLDGTYP projects
-    without needing to diff catalog version rows.
+    without needing to diff catalog version rows. ``request`` is ``None`` for
+    writes that arrive over MCP, which record no client address or user agent.
     """
     details: dict[str, Any] = {
         "catalog_table": catalog_table,
@@ -228,7 +229,7 @@ def log_catalog_action(
         user_id=user.id,
         email=user.email,
         session_id=None,
-        ip_address=client_ip(request),
-        user_agent=user_agent(request),
+        ip_address=client_ip(request) if request is not None else None,
+        user_agent=user_agent(request) if request is not None else None,
         details=details,
     )

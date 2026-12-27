@@ -513,8 +513,8 @@ project- or user-scoped bearer tokens issued by logged-in editors, stored
 hashed, revocable, explicitly scoped, and audit-logged. User tokens can be
 delivered through a 10-minute device flow: the agent polls while the human
 approves the displayed label/scopes in a signed-in browser, so the human never
-handles plaintext. Catalog browsing is allowed through MCP in v1; catalog
-writes are deferred.
+handles plaintext. MCP can read the catalogs and, with the opt-in
+`catalog:write` scope, add rows; catalog edits and deletes stay in the UI.
 
 Implementation contract: `context/technical-requirements/llm-mcp-schema.md`.
 
@@ -727,7 +727,7 @@ lives in `context/technical-requirements/stack-auth-migration.md` §14.1.
   with John before v1 ships.
 - **Scope creep in v1 itself.** V2 has a large surface. Defer
   aggressively: catalog scope flags (project_scoped vs global),
-  full diff UI polish, snapshot kind, MCP catalog writes — all
+  full diff UI polish, snapshot kind — all
   v1.1 candidates if they look hairy.
 - **No log surface in v1.** `user_action_log` lands in v1 (required
   for support troubleshooting per US-C1) but ships with no UI; Ed
@@ -879,7 +879,8 @@ acceptance, but each shapes a downstream decision:
 - Mobile UX.
 - Public write API (third-party integrations).
 - AirTable connectivity of any kind.
-- LLM-driven catalog writes (read-only catalog through MCP for v1).
+- LLM-driven catalog edits and deletes (MCP can read the catalogs and, with
+  the opt-in `catalog:write` scope, add rows).
 - Per-cell, cross-session undo.
 - Automatic V1 → V2 migration in production. Manual per-project only.
 

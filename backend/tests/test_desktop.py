@@ -13,7 +13,7 @@ from config import settings
 from database import connection, transaction
 from features.auth.service import create_or_update_user
 from features.catalogs.frame_types.models import CatalogFrameTypeListItem
-from features.mcp.models import ALL_MCP_SCOPES, READ_ONLY_SCOPES
+from features.mcp.models import ALL_MCP_SCOPES, READ_ONLY_SCOPES, USER_TOKEN_ONLY_SCOPES
 from features.mcp.rate_limit import reset_device_rate_limiters
 from main import app
 from tests.catalog_helpers import create_catalog_admin
@@ -298,6 +298,10 @@ def test_catalog_scope_migration_round_trip() -> None:
     old_device = start_device(client, ["project:read"])
     new_token = issue_token(client)
     new_device = start_device(client, ["catalog:read"])
+    # Each later scope migration must drop its own grants, or restoring the old CHECK fails.
+    for scope in USER_TOKEN_ONLY_SCOPES:
+        issue_token(client, ["project:read", scope])
+        start_device(client, ["project:read", scope])
     with connection() as conn:
         original = conn.execute("SELECT * FROM mcp_tokens WHERE id = %s", (old_token["token_record"]["id"],)).fetchone()
         original_device = conn.execute(

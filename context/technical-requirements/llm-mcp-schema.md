@@ -59,7 +59,9 @@ Every call is attributed to the issuing user and re-checks that user's current
 project reach. Project tokens add their fixed project boundary. Write-capable
 tokens include `project:read` plus `project:write`; read-only scopes cannot call
 mutating tools. Creating a project additionally needs the opt-in,
-user-token-only `project:create` scope (see `context/mcp.md`). Mutating tools
+user-token-only `project:create` scope, and importing catalog rows needs
+only `project:read` plus `catalog:write`, on the same opt-in terms, and not
+`project:write` (see `context/mcp.md`). Mutating tools
 follow the ETag rules in `save-versioning.md` §8.5.
 The installed client workflow, project-folder marker, and `phn-local` versus
 production `phn` setup are documented in `docs/MCP_AGENT_SETUP.md`.
@@ -160,10 +162,9 @@ domain-specific search tools expose explicit typed parameters, simple
 substring search, compact reusable targets, and strict input validation
 instead of arbitrary query-language strings.
 
-Not included in v1 (defer): catalog writes via MCP. Catalog browsing is
-read-only through MCP; catalog edits stay in the web UI/admin surface
-until there is a concrete agent workflow and review policy for changing
-the global library. All project-document writes, project metadata
+Agents can add catalog rows through the preview-then-commit import tools
+(`catalog:write`, see `context/mcp.md`). Editing or removing a catalog row
+stays in the web UI, because every project shares the library. All project-document writes, project metadata
 writes, and project asset attach flows are MCP-callable in v1.
 
 ### 10.4 Documentation `context/` (LLM-targeted)

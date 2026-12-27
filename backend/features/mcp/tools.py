@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from features.catalogs.mcp import (
+    tool_commit_catalog_import,
     tool_list_catalog_frame_types,
     tool_list_catalog_glazing_types,
+    tool_preview_catalog_import,
     tool_search_catalog_materials,
 )
 from features.climate.mcp import (
@@ -90,6 +92,7 @@ __all__ = [
     "tool_bulk_attach",
     "tool_bulk_detach",
     "tool_change_custom_field_type",
+    "tool_commit_catalog_import",
     "tool_complete_asset_uploads",
     "tool_create_asset_upload_intents",
     "tool_create_hbjson_file",
@@ -130,6 +133,7 @@ __all__ = [
     "tool_list_projects",
     "tool_list_status_items",
     "tool_list_versions",
+    "tool_preview_catalog_import",
     "tool_preview_replace_table",
     "tool_query_unfinished_envelope_work",
     "tool_rename_custom_field",
