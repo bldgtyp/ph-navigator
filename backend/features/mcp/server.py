@@ -12,7 +12,7 @@ tools); each stub is one line of forwarding.
 from __future__ import annotations
 
 import asyncio
-from typing import Annotated
+from typing import Annotated, get_args
 
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import Context, FastMCP
@@ -29,6 +29,7 @@ from features.apertures_mcp.tools import (
     tool_list_aperture_types,
     tool_report_aperture_catalog_drift,
 )
+from features.catalogs.mcp import MAX_IMPORT_ROWS_PER_CALL, CatalogName
 from features.mcp.models import (
     McpAssetUploadCompletionsEnvelope,
     McpAssetUploadIntentsEnvelope,
@@ -47,6 +48,7 @@ from features.mcp.tools import (
     tool_bulk_attach,
     tool_bulk_detach,
     tool_change_custom_field_type,
+    tool_commit_catalog_import,
     tool_complete_asset_uploads,
     tool_create_asset_upload_intents,
     tool_create_hbjson_file,
@@ -87,6 +89,7 @@ from features.mcp.tools import (
     tool_list_projects,
     tool_list_status_items,
     tool_list_versions,
+    tool_preview_catalog_import,
     tool_preview_replace_table,
     tool_query_unfinished_envelope_work,
     tool_rename_custom_field,
@@ -155,6 +158,21 @@ _AssetIds = Annotated[
     WithJsonSchema({**_BATCH, "items": {"type": "string"}}),
     Field(description="List (1-50) of asset id strings."),
 ]
+_CatalogName = Annotated[
+    object,
+    WithJsonSchema({"type": "string", "enum": list(get_args(CatalogName))}),
+    Field(description="Which shared catalog to import into."),
+]
+_PreviewToken = Annotated[
+    object,
+    WithJsonSchema({"type": "string"}),
+    Field(description="The ``preview_token`` returned by preview_catalog_import."),
+]
+_CatalogImportRows = Annotated[
+    object,
+    WithJsonSchema({"type": "array", "items": {"type": "object"}, "minItems": 1, "maxItems": MAX_IMPORT_ROWS_PER_CALL}),
+    Field(description=f"List (1-{MAX_IMPORT_ROWS_PER_CALL}) of catalog row objects, SI units."),
+]
 
 
 def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
@@ -168,7 +186,8 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
             "climate reference reads over stdio accept any valid token), project "
             "writes require project:write, and asset/HBJSON writes require "
             "asset:write; create_project requires a user-scoped token with the opt-in "
-            "project:create scope. Document writes land in the issuing editor's draft, never "
+            "project:create scope, and the catalog import tools one with catalog:write. "
+            "Document writes land in the issuing editor's draft, never "
             "directly in the saved version: read current data first, write with the "
             "latest version/draft etag, then call save_draft to persist or "
             "discard_draft to drop unsaved work. Use semantic command tools for "
@@ -350,6 +369,43 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
             query=query,
             limit=limit,
         )
+
+    @mcp.tool()
+    async def preview_catalog_import(
+        catalog: _CatalogName,
+        rows: _CatalogImportRows,
+        ctx: Context,
+    ) -> dict[str, object]:
+        """Dry-run adding rows to a shared catalog; returns a report and a ``preview_token``.
+
+        Requires a user-scoped token holding catalog:write whose issuer may edit catalogs.
+        Rows use the field names the catalog list tools return, in SI units: frame and
+        glazing ``name`` is composed by the server and ignored if sent; materials need
+        ``name`` and ``category``. Send text as strings: another type in a text field is
+        blanked without a warning. Read ``warnings`` and ``errors`` before committing: an
+        unreadable number is blanked with a warning, ``new_option:<field>`` marks a
+        single-select value that is not an existing option (copy existing ones exactly,
+        including case; the commit adds truly new ones), and errored rows are skipped.
+        Rows match existing ones by ``id`` only, so a row without an ``id`` is always new:
+        list the catalog first to avoid duplicates. Nothing is written.
+        """
+        return await tool_preview_catalog_import(catalog, rows, ctx, allow_env_token=allow_env_token)
+
+    @mcp.tool()
+    async def commit_catalog_import(
+        catalog: _CatalogName,
+        preview_token: _PreviewToken,
+        ctx: Context,
+    ) -> dict[str, object]:
+        """Add the rows from ``preview_catalog_import`` to the shared catalog; writes directly, no draft.
+
+        Every project sees the new rows, and no MCP tool edits or removes them. The token
+        works once, for the same user and catalog, for 10 minutes; after that it returns
+        ``catalog_import_token_missing``. If a commit's response is lost, list the catalog
+        before previewing again. Returns ``inserted_ids``, usable as catalog record ids, and
+        ``skipped_conflict_ids`` for ids that were already taken.
+        """
+        return await tool_commit_catalog_import(catalog, preview_token, ctx, allow_env_token=allow_env_token)
 
     @mcp.tool()
     def create_project(

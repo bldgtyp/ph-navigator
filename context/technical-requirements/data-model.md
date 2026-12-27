@@ -207,10 +207,10 @@ mcp_tokens (
     scopes          TEXT[] NOT NULL DEFAULT ARRAY['project:read'],
                     -- allowed values in v1:
                     -- 'project:read' | 'project:write' | 'asset:read' |
-                    -- 'asset:write' | 'catalog:read' | 'project:create'.
-                    -- Catalog writes are not included. 'project:create'
-                    -- is user-token-only: CHECK
-                    -- ck_mcp_tokens_project_create_user_only rejects it
+                    -- 'asset:write' | 'catalog:read' | 'project:create' |
+                    -- 'catalog:write'. The last two are user-token-only:
+                    -- CHECKs ck_mcp_tokens_project_create_user_only and
+                    -- ck_mcp_tokens_catalog_write_user_only reject them
                     -- on a row with a project_id.
                     -- `project:write` extends `project:read`; write-only
                     -- project tokens are rejected.

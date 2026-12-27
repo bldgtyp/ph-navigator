@@ -140,7 +140,7 @@ def preview_import(body: dict[str, Any], user: UserPublic) -> PreviewResponse:
     )
 
 
-def commit_import(token: str, user: UserPublic, request: Request) -> CommitResponse:
+def commit_import(token: str, user: UserPublic, request: Request | None) -> CommitResponse:
     """Replay the cached write set in a single DB transaction."""
     result: ConsumeResult = consume_token(token, user_id=str(user.id))
     if result.outcome == TokenConsumeOutcome.MISSING:

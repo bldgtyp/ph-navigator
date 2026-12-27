@@ -1360,6 +1360,7 @@ describe("App", () => {
     ["project:read", "project:write", "asset:read", "asset:write"],
     ["catalog:read"],
     ["project:read", "project:create"],
+    ["project:read", "catalog:write"],
   ])("shows and approves a device authorization request (%s)", async (...scopes) => {
     const user = userEvent.setup();
     const userCode = "ABCD-2345";
@@ -1394,7 +1395,8 @@ describe("App", () => {
       expect(screen.queryByText(/across every project/)).not.toBeInTheDocument();
       expect(screen.queryByText(/tenant-wide project access/)).not.toBeInTheDocument();
     } else {
-      for (const scope of scopes.filter((scope) => scope !== "project:create")) {
+      const labelled = ["project:create", "catalog:write"];
+      for (const scope of scopes.filter((scope) => !labelled.includes(scope))) {
         expect(screen.getByText(scope, { exact: true })).toBeVisible();
       }
       expect(screen.getByText(/across every project/)).toBeVisible();
@@ -1404,6 +1406,14 @@ describe("App", () => {
       expect(screen.getByText(/can also create new projects/)).toBeVisible();
     } else {
       expect(screen.queryByText(/can also create new projects/)).not.toBeInTheDocument();
+    }
+    if (scopes.includes("catalog:write")) {
+      expect(
+        screen.getByText("Add rows to the shared material, frame, and glazing libraries"),
+      ).toBeVisible();
+      expect(screen.getByText(/can also add materials, frames, and glazings/)).toBeVisible();
+    } else {
+      expect(screen.queryByText(/can also add materials/)).not.toBeInTheDocument();
     }
     await user.click(screen.getByRole("button", { name: "Approve" }));
     expect(await screen.findByText(/Request status:/)).toHaveTextContent("approved");

@@ -1,30 +1,119 @@
-"""MCP read tools for the shared PH-Navigator reference catalogs.
+"""MCP tools for the shared PH-Navigator reference catalogs.
 
 Catalog rows (materials, window frames, window glazings) are shared
 reference data across projects, so reads require a valid MCP token
 (project-scoped or user-scoped) without gating on a single project.
+
+Writes are import-only: preview, then commit, through the same services as the
+browser's Import JSON. They need a user-scoped token holding ``catalog:write``
+whose issuer still holds ``catalog.edit``. Changing or removing a row stays a
+human action in the UI, because every project shares it.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Final, Literal
 
+from fastapi import HTTPException, Request
 from mcp.server.fastmcp import Context
+from pydantic import BaseModel, ConfigDict, Field
 
+from features.access.capabilities import CATALOG_EDIT
+from features.access.user_capabilities import require_user_capability
+from features.auth.models import UserPublic
 from features.catalogs._shared import CATALOG_SCHEMA_VERSION
+from features.catalogs.frame_types.import_export import file_format as frame_format
+from features.catalogs.frame_types.import_export import service as frame_import
 from features.catalogs.frame_types.service import list_frame_types
+from features.catalogs.glazing_types.import_export import file_format as glazing_format
+from features.catalogs.glazing_types.import_export import service as glazing_import
 from features.catalogs.glazing_types.service import list_glazing_types
+from features.catalogs.materials.import_export import file_format as material_format
+from features.catalogs.materials.import_export import service as material_import
 from features.catalogs.materials.models import MATERIAL_CATEGORY_IDS
 from features.catalogs.materials.service import list_materials
-from features.mcp.helpers import current_token, raise_mcp_error
+from features.mcp.helpers import (
+    current_token,
+    raise_http_exception_as_mcp_error,
+    raise_mcp_error,
+    require_token_scope_or_error,
+    validate_model_or_error,
+)
+from features.mcp.models import McpRecoverability
+from features.mcp.tools_shared import token_user_or_error
 
 __all__ = [
+    "MAX_IMPORT_ROWS_PER_CALL",
+    "CatalogName",
+    "tool_commit_catalog_import",
     "tool_list_catalog_frame_types",
     "tool_list_catalog_glazing_types",
+    "tool_preview_catalog_import",
     "tool_search_catalog_materials",
 ]
 
 _MAX_CATALOG_LIMIT = 500
+# Bounds the per-row lists (`row_indices`, `inserted_ids`) an agent reads back.
+MAX_IMPORT_ROWS_PER_CALL: Final[int] = 500
+
+CatalogName = Literal["frame_types", "glazing_types", "materials"]
+
+
+@dataclass(frozen=True)
+class _CatalogImport:
+    """One catalog's import file header and its preview/commit services."""
+
+    kind: str
+    schema_version: int
+    preview: Callable[[dict[str, object], UserPublic], BaseModel]
+    commit: Callable[[str, UserPublic, Request | None], BaseModel]
+
+
+_CATALOG_IMPORTS: Final[dict[CatalogName, _CatalogImport]] = {
+    "frame_types": _CatalogImport(
+        frame_format.FILE_KIND,
+        frame_format.CURRENT_SCHEMA_VERSION,
+        frame_import.preview_import,
+        frame_import.commit_import,
+    ),
+    "glazing_types": _CatalogImport(
+        glazing_format.FILE_KIND,
+        glazing_format.CURRENT_SCHEMA_VERSION,
+        glazing_import.preview_import,
+        glazing_import.commit_import,
+    ),
+    "materials": _CatalogImport(
+        material_format.FILE_KIND,
+        material_format.CURRENT_SCHEMA_VERSION,
+        material_import.preview_import,
+        material_import.commit_import,
+    ),
+}
+
+# The preview store lives in the server process, so a restart loses it too.
+_IMPORT_RECOVERABILITY: Final[dict[str, McpRecoverability]] = {
+    "catalog_import_token_missing": "refresh",
+    "catalog_import_token_forbidden": "forbidden",
+}
+
+
+class _PreviewArguments(BaseModel):
+    """Row shape is not checked here: the pipeline reports a bad row per index."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    catalog: CatalogName
+    rows: list[object] = Field(min_length=1, max_length=MAX_IMPORT_ROWS_PER_CALL)
+
+
+class _CommitArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    catalog: CatalogName
+    preview_token: str = Field(min_length=1)
 
 
 def _validate_limit(limit: int, ctx: Context) -> int:
@@ -173,5 +262,91 @@ async def tool_list_catalog_glazing_types(
             "total_matched": len(matched),
             "truncated": len(matched) > validated_limit,
         }
+
+    return await asyncio.to_thread(_run)
+
+
+def _catalog_editor_or_error(ctx: Context, allow_env_token: bool) -> UserPublic:
+    """The token's issuer, if this call may write the shared catalogs right now."""
+    token = current_token(ctx, allow_env_token)
+    require_token_scope_or_error(token, None, "catalog:write", ctx)
+    user = token_user_or_error(token.issued_by_user_id, ctx)
+    try:
+        require_user_capability(user, CATALOG_EDIT)
+    except HTTPException as exc:
+        raise_http_exception_as_mcp_error(
+            exc,
+            ctx,
+            default_code="forbidden",
+            default_message="The token's issuer cannot edit the shared catalogs.",
+            default_recoverability="forbidden",
+        )
+    return user
+
+
+async def tool_preview_catalog_import(
+    catalog: object,
+    rows: object,
+    ctx: Context,
+    *,
+    allow_env_token: bool,
+) -> dict[str, object]:
+    """Dry-run a catalog import and mint the one-shot token that commits it."""
+
+    def _run() -> dict[str, object]:
+        user = _catalog_editor_or_error(ctx, allow_env_token)
+        arguments = validate_model_or_error(
+            _PreviewArguments, {"catalog": catalog, "rows": rows}, "Catalog import preview failed validation.", ctx
+        )
+        target = _CATALOG_IMPORTS[arguments.catalog]
+        body: dict[str, object] = {
+            "kind": target.kind,
+            "schema_version": target.schema_version,
+            "rows": arguments.rows,
+        }
+        try:
+            report = target.preview(body, user).model_dump(mode="json")
+        except HTTPException as exc:
+            raise_http_exception_as_mcp_error(
+                exc,
+                ctx,
+                default_code="catalog_import_preview_failed",
+                default_message="Catalog import preview failed.",
+                default_recoverability="fatal",
+            )
+        return {"catalog": arguments.catalog, "preview_token": report.pop("token"), **report}
+
+    return await asyncio.to_thread(_run)
+
+
+async def tool_commit_catalog_import(
+    catalog: object,
+    preview_token: object,
+    ctx: Context,
+    *,
+    allow_env_token: bool,
+) -> dict[str, object]:
+    """Insert the rows held under a preview token, in one transaction."""
+
+    def _run() -> dict[str, object]:
+        user = _catalog_editor_or_error(ctx, allow_env_token)
+        arguments = validate_model_or_error(
+            _CommitArguments,
+            {"catalog": catalog, "preview_token": preview_token},
+            "Catalog import commit failed validation.",
+            ctx,
+        )
+        try:
+            result = _CATALOG_IMPORTS[arguments.catalog].commit(arguments.preview_token, user, None)
+        except HTTPException as exc:
+            raise_http_exception_as_mcp_error(
+                exc,
+                ctx,
+                default_code="catalog_import_commit_failed",
+                default_message="Catalog import commit failed.",
+                default_recoverability="fatal",
+                recoverability_by_code=_IMPORT_RECOVERABILITY,
+            )
+        return {"catalog": arguments.catalog, **result.model_dump(mode="json")}
 
     return await asyncio.to_thread(_run)
