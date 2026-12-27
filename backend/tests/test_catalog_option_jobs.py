@@ -372,3 +372,29 @@ def test_expired_running_job_becomes_retryable(clean_document_tables: None) -> N
     assert recovered.status == "failed"
     assert recovered.error == "Catalog cascade worker lease expired; retry the job."
     assert run_job(job.id).status == "completed"
+
+
+@pytest.mark.parametrize(("age", "expected"), [("6 minutes", "failed"), ("4 minutes", "pending")])
+def test_job_that_never_started_becomes_retryable(clean_document_tables: None, age: str, expected: str) -> None:
+    """The API can stop after a rename is saved but before its background task runs."""
+
+    user = create_or_update_user(email="ed@example.com", display_name="Ed", password="password")
+    job = create_job(
+        catalog_table="frame_types",
+        field_key="manufacturer",
+        operations=_rename(),
+        created_by=user.id,
+    )
+    with transaction() as conn:
+        conn.execute(
+            "UPDATE catalog_option_jobs SET created_at = now() - %s::interval WHERE id = %s",
+            (age, job.id),
+        )
+
+    unresolved = get_unresolved_job("frame_types")
+
+    assert unresolved is not None
+    assert unresolved.status == expected
+    assert unresolved.error == ("Catalog cascade never started; retry the job." if expected == "failed" else None)
+    # A task that was only slow to start still completes the job.
+    assert run_job(job.id).status == "completed"

@@ -438,7 +438,8 @@ other capitals since the preview, the commit saves nothing and returns
 `details.stale`. While an option rename is unfinished it returns
 `catalog_option_cascade_running` and keeps the preview. `details.status` says
 which case it is: `pending` or `running` (`retry`), try again shortly; `failed`
-(`fatal`), a catalog editor must retry the rename in the UI first.
+(`fatal`), a catalog editor must retry the rename in the UI first. A rename that
+was cut off by a server restart reads as `failed` after 5 minutes without progress.
 
 ### Envelope, Aperture, Assets, Climate, And HBJSON
 

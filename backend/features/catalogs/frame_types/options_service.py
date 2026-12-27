@@ -18,7 +18,7 @@ from fastapi import Request
 from psycopg import Connection
 from starlette import status
 
-from database import connection, transaction
+from database import connection
 from features.auth.models import UserPublic
 from features.catalogs import _options_repository as options_repository
 from features.catalogs import option_jobs_service
@@ -83,8 +83,7 @@ def edit_frame_type_options(
     incoming_labels = set(incoming_label_by_id.values())
     merge_replacements: dict[str, str] = {}
 
-    with transaction() as conn:
-        option_jobs_service.begin_option_edit(conn, CATALOG_TABLE)
+    with option_jobs_service.option_edit_transaction(CATALOG_TABLE) as conn:
         stored_label_by_id = {
             row["option_id"]: row["label"]
             for row in options_repository.list_options(conn, catalog_table=CATALOG_TABLE, field_key=field_key)

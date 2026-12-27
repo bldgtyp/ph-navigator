@@ -162,16 +162,27 @@ def reset_expired_project_claims(conn: Connection[Any], job_id: str) -> None:
 
 
 def recover_expired_job(conn: Connection[Any], job_id: str) -> dict[str, Any] | None:
-    """Surface a dead in-process worker as retryable rather than blocking edits forever."""
+    """Surface a job whose worker died, or never started, as retryable.
+
+    The API runs jobs in its own process, after the response, so a restart can
+    abandon one on either side of its claim. A pending job has no heartbeat;
+    its clock is ``created_at``. Expiring one that is only slow to start is
+    safe, because ``claim_job`` accepts failed jobs.
+    """
 
     row = conn.execute(
         f"""
         UPDATE catalog_option_jobs
         SET status = 'failed', current_project_id = NULL, finished_at = now(),
-            error = COALESCE(error, 'Catalog cascade worker lease expired; retry the job.')
+            error = COALESCE(error, CASE status
+                WHEN 'pending' THEN 'Catalog cascade never started; retry the job.'
+                ELSE 'Catalog cascade worker lease expired; retry the job.'
+            END)
         WHERE id = %(job_id)s
-          AND status = 'running'
-          AND heartbeat_at < now() - INTERVAL '5 minutes'
+          AND (
+              (status = 'pending' AND created_at < now() - INTERVAL '5 minutes')
+              OR (status = 'running' AND heartbeat_at < now() - INTERVAL '5 minutes')
+          )
         RETURNING {JOB_COLUMNS}
         """,
         {"job_id": job_id},
