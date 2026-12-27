@@ -391,21 +391,21 @@ rows. They write the catalog directly; there is no draft.
   `warnings` and `errors` are grouped by reason with `row_indices`.
 - `commit_catalog_import(catalog, preview_token)` inserts the previewed rows in
   one transaction and returns `catalog`, `inserted`, `inserted_ids` and
-  `skipped_conflict_ids` (ids already taken, by another write since the preview or
-  by an earlier row in the same batch). Created
+  `skipped_conflict_ids` (ids another write took since the preview). Created
   rows carry the token's issuer as `created_by`.
 
 Read the preview before committing:
 
 - Errored rows are left out of the commit; the rest still land.
-- A number that cannot be read or is out of range is blanked with a warning.
-  Text fields must be JSON strings: any other type is blanked with **no**
-  warning, so send `"78"`, not `78`.
-- `new_option:<field>` marks a single-select value that is not an existing
-  option. The commit adds it, unless it differs from an existing option only in
-  case: then the row keeps your spelling, no option is added, and later edits of
-  that row are refused with `catalog_option_unknown`. Copy existing options
-  exactly, and check every flagged value before committing.
+- A value that cannot be used is blanked with a warning, and its row still
+  imports: `bad_number` (unreadable or out of range), `bad_text:<field>` (not
+  text or a number, or holding characters PostgreSQL cannot store) and
+  `field_too_long:<field>`. Single-select fields hold at most 120 characters.
+- A number in a text field is kept as text and flagged `number_as_text:<field>`.
+- `new_option:<field>` marks a single-select value the commit will add as an
+  option. Check it for misspellings first. A value that matches an existing
+  option apart from case takes that option's spelling and is not flagged.
+- `duplicate_id` is the error for a row that repeats an earlier row's new `id`.
 - Frame and glazing names are composed from the other fields; a `name` you send
   is ignored. Materials need a `name` and a known `category`.
 - Rows match existing ones by `id` only. A row without an `id` is always new,

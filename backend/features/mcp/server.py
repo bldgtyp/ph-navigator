@@ -381,11 +381,9 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         Requires a user-scoped token holding catalog:write whose issuer may edit catalogs.
         Rows use the field names the catalog list tools return, in SI units: frame and
         glazing ``name`` is composed by the server and ignored if sent; materials need
-        ``name`` and ``category``. Send text as strings: another type in a text field is
-        blanked without a warning. Read ``warnings`` and ``errors`` before committing: an
-        unreadable number is blanked with a warning, ``new_option:<field>`` marks a
-        single-select value that is not an existing option (copy existing ones exactly,
-        including case; the commit adds truly new ones), and errored rows are skipped.
+        ``name`` and ``category``. Read ``warnings`` and ``errors`` before committing: an
+        unusable value is blanked with a warning, ``new_option:<field>`` marks a
+        single-select value the commit will add as an option, and errored rows are skipped.
         Rows match existing ones by ``id`` only, so a row without an ``id`` is always new:
         list the catalog first to avoid duplicates. Nothing is written.
         """

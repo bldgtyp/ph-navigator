@@ -7,11 +7,16 @@ whole import on a single recoverable row. Mirrors
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass, field
 from typing import Final
 
+from features.catalogs._import_rules import (
+    OPTION_LABEL_MAX_LENGTH,
+    coerce_number,
+    coerce_text,
+    unknown_field_warning,
+)
 from features.catalogs.glazing_types._name import compose_glazing_name
 
 _CATALOG_ID_RE: Final[re.Pattern[str]] = re.compile(r"^rec[A-Za-z0-9]{14}$")
@@ -22,17 +27,15 @@ _ARGB_TUPLE_RE: Final[re.Pattern[str]] = re.compile(
 )
 
 # Reason codes.
-WARN_UNKNOWN_FIELD: Final[str] = "unknown_field"
-WARN_BAD_NUMBER: Final[str] = "bad_number"
 WARN_G_VALUE_RANGE: Final[str] = "g_value_range"
 WARN_BAD_COLOR: Final[str] = "bad_color"
-WARN_FIELD_TOO_LONG: Final[str] = "field_too_long"
 ERR_BAD_ID: Final[str] = "bad_id"
 
 # Mirrors `_CatalogGlazingTypeFields` in models.py. `name` is derived (Phase 3),
-# not an input field, so it is absent here.
+# not an input field, so it is absent here. A single-select field stops at the
+# option label limit, which is shorter than the model's.
 _FIELD_MAX_LENGTHS: Final[dict[str, int]] = {
-    "manufacturer": 200,
+    "manufacturer": OPTION_LABEL_MAX_LENGTH,
     "brand": 200,
     "suffix": 80,
     "source": 400,
@@ -71,7 +74,7 @@ def coerce_row(raw: dict[str, object]) -> CoercedRow:
         if key == "id":
             continue
         if key not in _CANONICAL_FIELDS:
-            warnings.append(f"{WARN_UNKNOWN_FIELD}:{key}")
+            warnings.append(unknown_field_warning(key))
 
     row_id: str | None = None
     raw_id = raw.get("id")
@@ -84,20 +87,20 @@ def coerce_row(raw: dict[str, object]) -> CoercedRow:
     if errors:
         return CoercedRow(row=None, id=row_id, warnings=warnings, errors=errors)
 
-    u_value = _coerce_number(raw.get("u_value_w_m2k"), warnings, allow_negative=False)
+    u_value = coerce_number(raw.get("u_value_w_m2k"), warnings, allow_negative=False)
     g_value = _coerce_g_value(raw.get("g_value"), warnings)
     color = _coerce_color(raw.get("color"), warnings)
 
     cleaned: dict[str, object] = {
-        "manufacturer": _coerce_text(raw.get("manufacturer"), warnings, field_name="manufacturer"),
-        "brand": _coerce_text(raw.get("brand"), warnings, field_name="brand"),
-        "suffix": _coerce_text(raw.get("suffix"), warnings, field_name="suffix"),
+        "manufacturer": _text(raw.get("manufacturer"), warnings, field_name="manufacturer"),
+        "brand": _text(raw.get("brand"), warnings, field_name="brand"),
+        "suffix": _text(raw.get("suffix"), warnings, field_name="suffix"),
         "u_value_w_m2k": u_value,
         "g_value": g_value,
         "color": color,
-        "source": _coerce_text(raw.get("source"), warnings, field_name="source"),
-        "datasheet_url": _coerce_text(raw.get("datasheet_url"), warnings, field_name="datasheet_url"),
-        "comments": _coerce_text(raw.get("comments"), warnings, field_name="comments"),
+        "source": _text(raw.get("source"), warnings, field_name="source"),
+        "datasheet_url": _text(raw.get("datasheet_url"), warnings, field_name="datasheet_url"),
+        "comments": _text(raw.get("comments"), warnings, field_name="comments"),
     }
     # `name` is derived from the parts (Phase 3), not taken from the file — any
     # inbound `name` is ignored. Computed after the parts are folded + coerced.
@@ -105,34 +108,8 @@ def coerce_row(raw: dict[str, object]) -> CoercedRow:
     return CoercedRow(row=cleaned, id=row_id, warnings=warnings, errors=[])
 
 
-def _coerce_number(value: object, warnings: list[str], *, allow_negative: bool) -> float | None:
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        warnings.append(WARN_BAD_NUMBER)
-        return None
-    if isinstance(value, (int, float)):
-        numeric = float(value)
-    elif isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
-            return None
-        try:
-            numeric = float(stripped)
-        except ValueError:
-            warnings.append(WARN_BAD_NUMBER)
-            return None
-    else:
-        warnings.append(WARN_BAD_NUMBER)
-        return None
-    if not math.isfinite(numeric) or (not allow_negative and numeric < 0):
-        warnings.append(WARN_BAD_NUMBER)
-        return None
-    return numeric
-
-
 def _coerce_g_value(value: object, warnings: list[str]) -> float | None:
-    numeric = _coerce_number(value, warnings, allow_negative=False)
+    numeric = coerce_number(value, warnings, allow_negative=False)
     if numeric is None:
         return None
     if numeric > 1.0:
@@ -163,16 +140,5 @@ def _coerce_color(value: object, warnings: list[str]) -> str | None:
     return None
 
 
-def _coerce_text(value: object, warnings: list[str], *, field_name: str) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        return None
-    stripped = value.strip()
-    if not stripped:
-        return None
-    cap = _FIELD_MAX_LENGTHS.get(field_name)
-    if cap is not None and len(stripped) > cap:
-        warnings.append(f"{WARN_FIELD_TOO_LONG}:{field_name}")
-        return None
-    return stripped
+def _text(value: object, warnings: list[str], *, field_name: str) -> str | None:
+    return coerce_text(value, warnings, field_name=field_name, max_length=_FIELD_MAX_LENGTHS[field_name])

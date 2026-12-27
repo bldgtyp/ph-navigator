@@ -11,11 +11,15 @@ reason in the preview report.
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass, field
 from typing import Final
 
+from features.catalogs._import_rules import (
+    coerce_number,
+    coerce_text,
+    unknown_field_warning,
+)
 from features.catalogs.materials.models import MATERIAL_CATEGORY_IDS
 
 # Catalog row id shape: `rec` + 14 base62 chars. Anything else is
@@ -58,15 +62,9 @@ _ARGB_TUPLE_RE: Final[re.Pattern[str]] = re.compile(
 )
 
 # Reason codes — used to group warnings in the preview report.
-WARN_UNKNOWN_FIELD: Final[str] = "unknown_field"
 WARN_UNKNOWN_CATEGORY: Final[str] = "unknown_category"
-WARN_BAD_NUMBER: Final[str] = "bad_number"
 WARN_EMISSIVITY_RANGE: Final[str] = "emissivity_range"
 WARN_BAD_COLOR: Final[str] = "bad_color"
-# Field length cap exceeded. Mirrors `_CatalogMaterialFields`
-# max_length policy so the import path cannot land values the
-# create/update API would later refuse to PATCH.
-WARN_FIELD_TOO_LONG: Final[str] = "field_too_long"
 ERR_BAD_ID: Final[str] = "bad_id"
 ERR_MISSING_NAME: Final[str] = "missing_name"
 # category is NOT NULL + CHECK-constrained at the DB. A blank category
@@ -131,7 +129,7 @@ def coerce_row(raw: dict[str, object]) -> CoercedRow:
         if key == "id":
             continue
         if key not in _CANONICAL_FIELDS:
-            warnings.append(f"{WARN_UNKNOWN_FIELD}:{key}")
+            warnings.append(unknown_field_warning(key))
 
     # id — optional; if present must match the rec-shape.
     row_id: str | None = None
@@ -143,18 +141,8 @@ def coerce_row(raw: dict[str, object]) -> CoercedRow:
             row_id = raw_id
 
     # name — required.
-    raw_name = raw.get("name")
-    name: str | None = None
-    if isinstance(raw_name, str):
-        stripped = raw_name.strip()
-        if stripped:
-            name = stripped
-    if name is not None and len(name) > _FIELD_MAX_LENGTHS["name"]:
-        # Oversize required field → blank it + warning → falls through
-        # to missing_name error below. Symmetric with how other oversize
-        # values blank-and-warn.
-        warnings.append(f"{WARN_FIELD_TOO_LONG}:name")
-        name = None
+    # An unusable name warns with the reason, then errors the row here.
+    name = _text(raw.get("name"), warnings, field_name="name")
     if name is None:
         errors.append(ERR_MISSING_NAME)
 
@@ -172,18 +160,18 @@ def coerce_row(raw: dict[str, object]) -> CoercedRow:
         return CoercedRow(row=None, id=row_id, warnings=warnings, errors=errors)
 
     # numerics — coerce strings, blank on failure / out-of-range.
-    density = _coerce_number(raw.get("density_kg_m3"), warnings, allow_negative=False)
-    specific_heat = _coerce_number(raw.get("specific_heat_j_kgk"), warnings, allow_negative=False)
-    conductivity = _coerce_number(raw.get("conductivity_w_mk"), warnings, allow_negative=False)
+    density = coerce_number(raw.get("density_kg_m3"), warnings, allow_negative=False)
+    specific_heat = coerce_number(raw.get("specific_heat_j_kgk"), warnings, allow_negative=False)
+    conductivity = coerce_number(raw.get("conductivity_w_mk"), warnings, allow_negative=False)
     emissivity = _coerce_emissivity(raw.get("emissivity"), warnings)
-    air_permeance = _coerce_number(raw.get("air_permeance_l_s_m2_at_75pa"), warnings, allow_negative=False)
-    vapor_mu = _coerce_number(
+    air_permeance = coerce_number(raw.get("air_permeance_l_s_m2_at_75pa"), warnings, allow_negative=False)
+    vapor_mu = coerce_number(
         raw.get("vapor_diffusion_resistance_mu"),
         warnings,
         allow_negative=False,
         minimum=1,
     )
-    vapor_sd = _coerce_number(raw.get("vapor_sd_equivalent_m"), warnings, allow_negative=False)
+    vapor_sd = coerce_number(raw.get("vapor_sd_equivalent_m"), warnings, allow_negative=False)
 
     color = _coerce_color(raw.get("color"), warnings)
 
@@ -198,9 +186,9 @@ def coerce_row(raw: dict[str, object]) -> CoercedRow:
         "vapor_diffusion_resistance_mu": vapor_mu,
         "vapor_sd_equivalent_m": vapor_sd,
         "color": color,
-        "source": _coerce_text(raw.get("source"), warnings, field="source"),
-        "url": _coerce_text(raw.get("url"), warnings, field="url"),
-        "comments": _coerce_text(raw.get("comments"), warnings, field="comments"),
+        "source": _text(raw.get("source"), warnings, field_name="source"),
+        "url": _text(raw.get("url"), warnings, field_name="url"),
+        "comments": _text(raw.get("comments"), warnings, field_name="comments"),
     }
     return CoercedRow(row=cleaned, id=row_id, warnings=warnings, errors=[])
 
@@ -228,46 +216,8 @@ def _coerce_category(value: object, warnings: list[str]) -> str | None:
     return None
 
 
-def _coerce_number(
-    value: object,
-    warnings: list[str],
-    *,
-    allow_negative: bool,
-    minimum: float | None = None,
-) -> float | None:
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        # bool is a subclass of int; explicitly reject so True/False
-        # don't sneak in as 1.0/0.0.
-        warnings.append(WARN_BAD_NUMBER)
-        return None
-    if isinstance(value, (int, float)):
-        numeric = float(value)
-    elif isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
-            return None
-        try:
-            numeric = float(stripped)
-        except ValueError:
-            warnings.append(WARN_BAD_NUMBER)
-            return None
-    else:
-        warnings.append(WARN_BAD_NUMBER)
-        return None
-    if (
-        not math.isfinite(numeric)
-        or (not allow_negative and numeric < 0)
-        or (minimum is not None and numeric < minimum)
-    ):
-        warnings.append(WARN_BAD_NUMBER)
-        return None
-    return numeric
-
-
 def _coerce_emissivity(value: object, warnings: list[str]) -> float | None:
-    numeric = _coerce_number(value, warnings, allow_negative=False)
+    numeric = coerce_number(value, warnings, allow_negative=False)
     if numeric is None:
         return None
     if numeric > 1.0:
@@ -303,16 +253,5 @@ def _coerce_color(value: object, warnings: list[str]) -> str | None:
     return None
 
 
-def _coerce_text(value: object, warnings: list[str], *, field: str) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        return None
-    stripped = value.strip()
-    if not stripped:
-        return None
-    cap = _FIELD_MAX_LENGTHS.get(field)
-    if cap is not None and len(stripped) > cap:
-        warnings.append(f"{WARN_FIELD_TOO_LONG}:{field}")
-        return None
-    return stripped
+def _text(value: object, warnings: list[str], *, field_name: str) -> str | None:
+    return coerce_text(value, warnings, field_name=field_name, max_length=_FIELD_MAX_LENGTHS[field_name])

@@ -51,6 +51,9 @@ def mint_token(write_set: WriteSet, *, user_id: str, now: float | None = None) -
     issued_at = time.monotonic() if now is None else now
     token = secrets.token_urlsafe(24)
     with _lock:
+        # Only this removes a preview nobody commits.
+        for stale in [key for key, entry in _store.items() if entry.expires_at <= issued_at]:
+            del _store[stale]
         _store[token] = _CacheEntry(
             write_set=write_set,
             user_id=user_id,

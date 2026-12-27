@@ -23,6 +23,7 @@ from typing import Any
 
 from psycopg import Connection, sql
 
+from features.catalogs._shared import option_label_key
 from features.project_document.options import OPTION_COLOR_PALETTE, mint_option_id
 from features.project_document.rows import SingleSelectOption
 
@@ -199,11 +200,11 @@ def append_options(
         SingleSelectOption(id=row["option_id"], label=row["label"], color=row["color"], order=row["order"])
         for row in current
     ]
-    seen = {option.label.strip().lower() for option in options}
+    seen = {option_label_key(option.label) for option in options}
     next_order = max((option.order for option in options), default=-1.0) + 1.0
     added: list[str] = []
     for label in new_labels:
-        key = label.strip().lower()
+        key = option_label_key(label)
         if not key or key in seen:
             continue
         seen.add(key)
