@@ -37,21 +37,30 @@ export function CatalogOptionCascadeProgressModal({
         : false;
     },
   });
+  const refetchJob = jobQuery.refetch;
   const retry = useMutation({
     mutationFn: () => retryCatalogOptionJob(jobId),
     onSuccess: (job) => {
       queryClient.setQueryData(catalogQueryKeys.optionJob(jobId), job);
       setRetriedFailure(job);
     },
-    // Refused when the last retry started late: show what the job is doing now.
-    onError: () => void jobQuery.refetch(),
+    // Refused when the last retry started late: show what the job is doing now,
+    // and drop the refusal so a later failure does not repeat it.
+    onError: async () => {
+      const { data: job } = await refetchJob();
+      if (job && job.status !== "failed") retry.reset();
+    },
   });
 
   useEffect(() => {
     if (retriedFailure === null) return;
-    const timer = window.setTimeout(() => setRetriedFailure(null), RETRY_START_MS);
+    const timer = window.setTimeout(() => {
+      setRetriedFailure(null);
+      // A hidden tab does not poll, so the retry may have started unseen.
+      void refetchJob();
+    }, RETRY_START_MS);
     return () => window.clearTimeout(timer);
-  }, [retriedFailure]);
+  }, [retriedFailure, refetchJob]);
 
   if (jobQuery.isError) {
     return (
@@ -95,7 +104,7 @@ export function CatalogOptionCascadeProgressModal({
       showHeaderClose={!working}
     >
       <div className="catalog-option-cascade-modal" aria-busy={working || undefined}>
-        {job === undefined ? (
+        {job === undefined || retryStarting ? (
           <p role="status">Preparing the catalog update…</p>
         ) : (
           <CascadeStatus job={job} working={working} />

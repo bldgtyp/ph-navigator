@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as api from "../api";
@@ -19,7 +19,18 @@ function failedJob(error: string, finishedAt: string): CatalogOptionJob {
     total_projects: 1,
     processed_projects: 1,
     current_project_id: null,
-    project_results: [],
+    project_results: [
+      {
+        project_id: "project_1",
+        project_name: "Sample project",
+        status: "failed",
+        refs_rewritten: 0,
+        filters_rewritten: 0,
+        drafts_rewritten: 0,
+        version_created: false,
+        error: `${error} (project)`,
+      },
+    ],
     result: {
       projects_touched: 0,
       refs_rewritten: 0,
@@ -61,6 +72,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  focusManager.setFocused(undefined);
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -71,14 +83,26 @@ test("a retry that never starts gives Retry and Close back", async () => {
 
   // Still starting: the old failure must not flash.
   await wait(POLL_MS * 2);
-  expect(screen.queryByText("First failure.")).toBeNull();
+  expect(screen.queryByText(/First failure/)).toBeNull();
   expect(screen.getByText("Updating project references…")).toBeVisible();
 
   await wait(10_000);
   expect(screen.getByText("First failure.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Retry project update" })).toBeEnabled();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+test("a retry that finished while the tab was hidden shows its result", async () => {
+  const getJob = vi.spyOn(api, "getCatalogOptionJob").mockResolvedValue(firstFailure);
+  await openAndRetry();
+
+  // React Query does not poll in a hidden tab.
+  focusManager.setFocused(false);
+  getJob.mockResolvedValue({ ...firstFailure, status: "completed", error: null });
+  await wait(10_000);
+
+  expect(screen.getByText("Catalog update complete")).toBeVisible();
 });
 
 test("a retry refused because the last one started late shows the job's progress", async () => {
@@ -92,15 +116,23 @@ test("a retry refused because the last one started late shows the job's progress
   await wait(POLL_MS);
 
   expect(screen.getByText("Updating project references…")).toBeVisible();
+
+  // The refusal is out of date once the job has moved on.
+  getJob.mockResolvedValue(failedJob("Second failure.", "2026-01-01T00:01:00Z"));
+  await wait(POLL_MS * 2);
+  expect(screen.getByText("Second failure.")).toBeVisible();
+  expect(screen.queryByText("refused")).toBeNull();
 });
 
 test("a retry that fails again before the next poll shows the new failure", async () => {
   const getJob = vi.spyOn(api, "getCatalogOptionJob").mockResolvedValue(firstFailure);
-  await openAndRetry();
+  const onClose = await openAndRetry();
 
   getJob.mockResolvedValue(failedJob("Second failure.", "2026-01-01T00:01:00Z"));
   await wait(POLL_MS * 2);
 
   expect(screen.getByText("Second failure.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Retry project update" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(onClose).toHaveBeenCalledOnce();
 });
