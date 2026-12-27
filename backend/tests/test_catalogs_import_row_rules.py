@@ -126,6 +126,13 @@ def test_integer_too_large_for_a_float_only_blanks_its_field(client: TestClient,
     assert _commit(client, catalog, preview)[0][field_key] is None
 
 
+def test_number_with_surrounding_separators_still_parses(client: TestClient) -> None:
+    preview = _preview(client, "materials", [_row("materials", density_kg_m3=" 32.5\x1f")])
+
+    assert preview["warnings"] == []
+    assert _commit(client, "materials", preview)[0]["density_kg_m3"] == 32.5
+
+
 @OPTION_CATALOGS
 def test_option_in_another_case_takes_the_option_spelling(client: TestClient, catalog: str) -> None:
     _commit(client, catalog, _preview(client, catalog, [_row(catalog)]))
@@ -146,6 +153,14 @@ def test_option_in_another_case_takes_the_option_spelling(client: TestClient, ca
         json={"manufacturer": stored["manufacturer"], "comments": "edited"},
     )
     assert edited.status_code == 200, edited.text
+
+
+@OPTION_CATALOGS
+def test_option_match_uses_the_option_editors_rule(client: TestClient, catalog: str) -> None:
+    """The editor treats these as one label, so importing both would block later option edits."""
+    preview = _preview(client, catalog, [_row(catalog, manufacturer=name) for name in ("Stra\u00dfe", "STRASSE")])
+
+    assert [row["manufacturer"] for row in _commit(client, catalog, preview)] == ["Stra\u00dfe"] * 2
 
 
 @OPTION_CATALOGS

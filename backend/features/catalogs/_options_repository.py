@@ -23,7 +23,7 @@ from typing import Any
 
 from psycopg import Connection, sql
 
-from features.catalogs._shared import option_label_key
+from features.project_document.custom_fields import normalize_display_name
 from features.project_document.options import OPTION_COLOR_PALETTE, mint_option_id
 from features.project_document.rows import SingleSelectOption
 
@@ -189,8 +189,9 @@ def append_options(
 ) -> list[str]:
     """Append labels to a field's option list, skipping any that already exist.
 
-    De-duplication is **case-insensitive on the trimmed label** — matching the
-    ``ux_catalog_field_options_label`` unique index — so neither a stale
+    De-duplication is **case-insensitive on the trimmed label** — the option
+    editor's rule, which also covers the ``uq_catalog_field_options_label``
+    unique index — so neither a stale
     snapshot nor two case-variant labels in one batch can collide on insert.
     Mints a fresh id + cycles the color palette per added label. Returns the
     labels actually added. The auto-add-on-import path (D-4) is the caller.
@@ -200,11 +201,11 @@ def append_options(
         SingleSelectOption(id=row["option_id"], label=row["label"], color=row["color"], order=row["order"])
         for row in current
     ]
-    seen = {option_label_key(option.label) for option in options}
+    seen = {normalize_display_name(option.label) for option in options}
     next_order = max((option.order for option in options), default=-1.0) + 1.0
     added: list[str] = []
     for label in new_labels:
-        key = option_label_key(label)
+        key = normalize_display_name(label)
         if not key or key in seen:
             continue
         seen.add(key)

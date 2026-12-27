@@ -11,7 +11,7 @@ import math
 from collections.abc import Iterable, Mapping
 from typing import Final
 
-from features.catalogs._shared import option_label_key
+from features.project_document.custom_fields import normalize_display_name
 
 # Reason codes shown in the preview report.
 WARN_UNKNOWN_FIELD: Final[str] = "unknown_field"
@@ -44,8 +44,10 @@ def coerce_number(
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         warnings.append(WARN_BAD_NUMBER)
         return None
-    if isinstance(value, str) and not value.strip():
-        return None
+    if isinstance(value, str):
+        value = value.strip()  # float() refuses some characters that strip() removes.
+        if not value:
+            return None
     try:
         numeric = float(value)
     except (ValueError, OverflowError):
@@ -103,7 +105,7 @@ class OptionSpellings:
 
     def __init__(self, known_options: Mapping[str, Iterable[str]]) -> None:
         self._known = {
-            field_key: {option_label_key(label): label for label in labels}
+            field_key: {normalize_display_name(label): label for label in labels}
             for field_key, labels in known_options.items()
         }
         self._new: dict[str, dict[str, str]] = {}
@@ -118,7 +120,7 @@ class OptionSpellings:
             value = row.get(field_key)
             if not isinstance(value, str) or not value:
                 continue
-            key = option_label_key(value)
+            key = normalize_display_name(value)
             known = self._known.get(field_key, {}).get(key)
             if known is None:
                 known = self._new.setdefault(field_key, {}).setdefault(key, value)

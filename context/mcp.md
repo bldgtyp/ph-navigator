@@ -398,9 +398,11 @@ Read the preview before committing:
 
 - Errored rows are left out of the commit; the rest still land.
 - A value that cannot be used is blanked with a warning, and its row still
-  imports: `bad_number` (unreadable or out of range), `bad_text:<field>` (not
-  text or a number, or holding characters PostgreSQL cannot store) and
-  `field_too_long:<field>`. Single-select fields hold at most 120 characters.
+  imports unless the field is required. The reasons include `bad_number`
+  (unreadable, negative or too large), `g_value_range` and `emissivity_range`
+  (above 1), `bad_text:<field>` (not text or a number, or holding characters
+  PostgreSQL cannot store) and `field_too_long:<field>`. Single-select fields
+  hold at most 120 characters.
 - A number in a text field is kept as text and flagged `number_as_text:<field>`.
 - `new_option:<field>` marks a single-select value the commit will add as an
   option. Check it for misspellings first. A value that matches an existing

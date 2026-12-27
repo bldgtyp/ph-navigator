@@ -137,15 +137,6 @@ def new_catalog_record_id() -> str:
     return f"{CATALOG_RECORD_ID_PREFIX}{body}"
 
 
-def option_label_key(label: str) -> str:
-    """Two option labels with the same key are one option.
-
-    Matches the ``uq_catalog_field_options_label`` index. The import preview and
-    the option store both use it, so they agree on what counts as a new option.
-    """
-    return label.strip().lower()
-
-
 def strip_required(value: object) -> object:
     if isinstance(value, str):
         return value.strip()
