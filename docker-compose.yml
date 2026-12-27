@@ -27,7 +27,12 @@ services:
       retries: 5
 
   object-store:
-    image: minio/minio:latest
+    # MinIO no longer publishes its own images. Chainguard's free build has only
+    # a `latest` tag, so the digest is what holds the version. To update it, take
+    # the new digest from `docker buildx imagetools inspect cgr.dev/chainguard/minio:latest`.
+    image: cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9
+    # The image runs as a non-root user that cannot open the data volume.
+    user: "0:0"
     container_name: phn-v2-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
