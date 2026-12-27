@@ -17,6 +17,11 @@ production Render/DNS/R2/auth/MCP facts live in
 - `pnpm install`, `pnpm run dev`, `pnpm test`, `pnpm run build`
 - Frontend project root: `frontend/`
 - NOT npm, NOT yarn
+- Node version: `engines.node` in `frontend/package.json` is the only place that
+  sets it. `pnpm install` and `pnpm run` stop on any other major version, both CI
+  workflows read it from there, and `check:node-version` keeps production's
+  `NODE_VERSION` on the same major version. To move to a new one, change `engines.node`, `render.prod.yaml`
+  and the `ph-navigator-web` dashboard value together.
 - Keep pnpm supply-chain protections enabled: 24-hour
   `minimumReleaseAge`, strict minimum-age enforcement, and
   `blockExoticSubdeps`.

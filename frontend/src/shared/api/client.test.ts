@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { Blob as NodeBlob } from "node:buffer";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -54,6 +56,8 @@ describe("api client", () => {
   });
 
   it("returns a server-named download and decodes RFC 5987 filenames", async () => {
+    // Response.blob() builds the global Blob, and jsdom's has no text().
+    vi.stubGlobal("Blob", NodeBlob);
     vi.stubGlobal(
       "fetch",
       vi.fn(
