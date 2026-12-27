@@ -57,7 +57,7 @@ USER_CODE_UNIQUE_CONSTRAINT = "uq_mcp_device_authorizations_user_code"
 
 
 class McpProjectDeletedError(LookupError):
-    """Raised when a valid project-scoped token points at a soft-deleted project."""
+    """Raised when a token's issuer can reach the project but it is soft-deleted."""
 
     def __init__(self, project: dict[str, object]) -> None:
         super().__init__("project_deleted")
@@ -498,8 +498,6 @@ def project_access_for_token(token: McpTokenRecord, project_id: UUID, scope: Mcp
         user_row = auth_repository.get_user_by_id(conn, token.issued_by_user_id)
     if project_row is None:
         raise LookupError("project_not_found")
-    if project_row["deleted_at"] is not None:
-        raise McpProjectDeletedError(project_row)
     if user_row is None:
         raise PermissionError("mcp_issuing_user_not_found")
     # The token acts as its issuer: resolve the issuer's capabilities the same
@@ -509,7 +507,12 @@ def project_access_for_token(token: McpTokenRecord, project_id: UUID, scope: Mcp
     project = ProjectSummary.model_validate(
         {key: project_row[key] for key in ProjectSummary.model_fields if key in project_row}
     )
-    return project_access_for_user(user, project, "view")
+    access = project_access_for_user(user, project, "view")
+    # Only after the reach check: an issuer who lost the project must get
+    # project_not_found, not its deletion dates.
+    if project_row["deleted_at"] is not None:
+        raise McpProjectDeletedError(project_row)
+    return access
 
 
 class PhNavigatorTokenVerifier(TokenVerifier):
