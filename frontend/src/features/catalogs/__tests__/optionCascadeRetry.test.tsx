@@ -1,0 +1,106 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import * as api from "../api";
+import { CatalogOptionCascadeProgressModal } from "../components/CatalogOptionCascadeModal";
+import type { CatalogOptionJob } from "../types";
+
+const POLL_MS = 750;
+
+function failedJob(error: string, finishedAt: string): CatalogOptionJob {
+  return {
+    id: "catjob_1",
+    catalog_table: "frame_types",
+    field_key: "manufacturer",
+    status: "failed",
+    progress: 100,
+    created_by: "user_1",
+    operations: [{ kind: "rename", old_label: "Old", new_label: "New" }],
+    total_projects: 1,
+    processed_projects: 1,
+    current_project_id: null,
+    project_results: [],
+    result: {
+      projects_touched: 0,
+      refs_rewritten: 0,
+      filters_rewritten: 0,
+      drafts_rewritten: 0,
+      versions_created: 0,
+      failures: 1,
+    },
+    error,
+    created_at: "2026-01-01T00:00:00Z",
+    started_at: "2026-01-01T00:00:01Z",
+    heartbeat_at: "2026-01-01T00:00:01Z",
+    finished_at: finishedAt,
+  };
+}
+
+const firstFailure = failedJob("First failure.", "2026-01-01T00:00:02Z");
+
+async function wait(ms: number) {
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+}
+
+async function openAndRetry() {
+  const onClose = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CatalogOptionCascadeProgressModal jobId="catjob_1" onClose={onClose} />
+    </QueryClientProvider>,
+  );
+  await wait(0);
+  fireEvent.click(screen.getByRole("button", { name: "Retry project update" }));
+  await wait(0);
+  return onClose;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(api, "retryCatalogOptionJob").mockResolvedValue(firstFailure);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+test("a retry that never starts gives Retry and Close back", async () => {
+  vi.spyOn(api, "getCatalogOptionJob").mockResolvedValue(firstFailure);
+  const onClose = await openAndRetry();
+
+  // Still starting: the old failure must not flash.
+  await wait(POLL_MS * 2);
+  expect(screen.queryByText("First failure.")).toBeNull();
+  expect(screen.getByText("Updating project references…")).toBeVisible();
+
+  await wait(10_000);
+  expect(screen.getByText("First failure.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Retry project update" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+test("a retry refused because the last one started late shows the job's progress", async () => {
+  const getJob = vi.spyOn(api, "getCatalogOptionJob").mockResolvedValue(firstFailure);
+  await openAndRetry();
+  await wait(10_000);
+
+  getJob.mockResolvedValue({ ...firstFailure, status: "running", error: null, finished_at: null });
+  vi.mocked(api.retryCatalogOptionJob).mockRejectedValueOnce(new Error("refused"));
+  fireEvent.click(screen.getByRole("button", { name: "Retry project update" }));
+  await wait(POLL_MS);
+
+  expect(screen.getByText("Updating project references…")).toBeVisible();
+});
+
+test("a retry that fails again before the next poll shows the new failure", async () => {
+  const getJob = vi.spyOn(api, "getCatalogOptionJob").mockResolvedValue(firstFailure);
+  await openAndRetry();
+
+  getJob.mockResolvedValue(failedJob("Second failure.", "2026-01-01T00:01:00Z"));
+  await wait(POLL_MS * 2);
+
+  expect(screen.getByText("Second failure.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Retry project update" })).toBeEnabled();
+});

@@ -7,6 +7,11 @@ import { getCatalogOptionJob, retryCatalogOptionJob } from "../api";
 import { catalogQueryKeys } from "../query-keys";
 import type { CatalogOptionJob } from "../types";
 
+const POLL_MS = 750;
+// An accepted retry starts within a poll or two. Past this, it was lost with
+// the API process, so give the user Retry and Close back.
+const RETRY_START_MS = 10_000;
+
 export function CatalogOptionCascadeProgressModal({
   jobId,
   onClose,
@@ -15,26 +20,38 @@ export function CatalogOptionCascadeProgressModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [retryRequested, setRetryRequested] = useState(false);
+  // The failure that Retry was pressed on. Until the retry starts, polls keep
+  // returning it; a new failure has another `finished_at`.
+  const [retriedFailure, setRetriedFailure] = useState<CatalogOptionJob | null>(null);
+  const isRetryStarting = (job: CatalogOptionJob | undefined) =>
+    retriedFailure !== null &&
+    job?.status === "failed" &&
+    job.finished_at === retriedFailure.finished_at;
   const jobQuery = useQuery({
     queryKey: catalogQueryKeys.optionJob(jobId),
     queryFn: ({ signal }) => getCatalogOptionJob(jobId, signal),
     refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return retryRequested || status === "pending" || status === "running" ? 750 : false;
+      const job = query.state.data;
+      return isRetryStarting(job) || job?.status === "pending" || job?.status === "running"
+        ? POLL_MS
+        : false;
     },
   });
   const retry = useMutation({
     mutationFn: () => retryCatalogOptionJob(jobId),
     onSuccess: (job) => {
       queryClient.setQueryData(catalogQueryKeys.optionJob(jobId), job);
-      setRetryRequested(true);
+      setRetriedFailure(job);
     },
+    // Refused when the last retry started late: show what the job is doing now.
+    onError: () => void jobQuery.refetch(),
   });
 
   useEffect(() => {
-    if (jobQuery.data?.status !== "failed") setRetryRequested(false);
-  }, [jobQuery.data?.status]);
+    if (retriedFailure === null) return;
+    const timer = window.setTimeout(() => setRetriedFailure(null), RETRY_START_MS);
+    return () => window.clearTimeout(timer);
+  }, [retriedFailure]);
 
   if (jobQuery.isError) {
     return (
@@ -60,8 +77,9 @@ export function CatalogOptionCascadeProgressModal({
   }
 
   const job = jobQuery.data;
+  const retryStarting = isRetryStarting(job);
   const working =
-    job === undefined || job.status === "pending" || job.status === "running" || retryRequested;
+    job === undefined || job.status === "pending" || job.status === "running" || retryStarting;
   const title = working
     ? "Updating project references…"
     : job.status === "completed"
@@ -82,7 +100,7 @@ export function CatalogOptionCascadeProgressModal({
         ) : (
           <CascadeStatus job={job} working={working} />
         )}
-        {job?.status === "failed" && !retryRequested ? (
+        {job?.status === "failed" && !retryStarting ? (
           <>
             <p className="form-error" role="alert">
               {job.error ?? "The catalog update did not finish."}
