@@ -19,7 +19,9 @@ on:
 
 jobs:
   typography-eval:
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: each Playwright release supports a fixed list of Ubuntu
+    # versions, and 1.60 stops at 24.04. Raise this together with Playwright.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
