@@ -88,6 +88,10 @@ Recoverability values:
 | `fatal` | Caller input or unsupported operation; do not retry unchanged. |
 | `retry` | Transient failure; retry may succeed. |
 
+A `project_deleted` error carries a second hint in `details.recoverability`:
+`restore` while `restore_project` would still accept the project, `fatal` once it
+can no longer be restored.
+
 ## Scope Matrix
 
 The listed scopes apply to one project for a project token and to every

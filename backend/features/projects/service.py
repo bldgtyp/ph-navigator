@@ -7,7 +7,7 @@ from typing import Any, Protocol
 from uuid import UUID
 
 import structlog
-from fastapi import HTTPException, Request
+from fastapi import Request
 from psycopg import Connection, Rollback
 from psycopg.errors import UniqueViolation
 from starlette import status
@@ -23,6 +23,7 @@ from features.auth.service import client_ip, user_agent
 from features.project_document.templates import empty_project_document
 from features.project_document.validation import enforce_document_body_size
 from features.projects import repository
+from features.projects.access import project_deleted_error
 from features.projects.models import (
     AccessMode,
     BtNumberAvailabilityResponse,
@@ -78,6 +79,7 @@ def project_deleted_summary(row: dict[str, object], counts: ProjectDeleteCounts)
             "deleted_at": row["deleted_at"],
             "deleted_by": row["deleted_by"],
             "hard_delete_after": row["hard_delete_after"],
+            "can_restore": row["can_restore"],
             "counts": counts,
         }
     )
@@ -616,20 +618,6 @@ def _delete_stored_files(
     return ProjectHardDeleteStorageSummary(
         deleted_object_count=result.deleted_object_count,
         failed_object_keys=result.failed_object_keys,
-    )
-
-
-def project_deleted_error(row: dict[str, object]) -> HTTPException:
-    return api_error(
-        status.HTTP_410_GONE,
-        "project_deleted",
-        "Project was deleted.",
-        {
-            "recoverability": "restore",
-            "project_id": str(row["id"]),
-            "deleted_at": _isoformat(row["deleted_at"]),
-            "hard_delete_after": _isoformat(row["hard_delete_after"]),
-        },
     )
 
 

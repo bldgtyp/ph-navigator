@@ -196,6 +196,7 @@ class ProjectDeletedSummary(ProjectSummary):
     deleted_at: datetime
     deleted_by: UUID | None
     hard_delete_after: datetime | None
+    can_restore: bool
     counts: ProjectDeleteCounts
 
 

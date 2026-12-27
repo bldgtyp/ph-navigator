@@ -109,6 +109,9 @@ export function useRestoreProjectMutation() {
     onSuccess: (project) => {
       queryClient.setQueryData(projectQueryKeys.detail(project.id), project);
       queryClient.invalidateQueries({ queryKey: projectQueryKeys.list() });
+    },
+    // A refused restore also means the deleted list is out of date.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: projectQueryKeys.deleted() });
     },
   });

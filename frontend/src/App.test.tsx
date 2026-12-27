@@ -82,6 +82,7 @@ const deletedProjectPayload = {
   deleted_at: "2026-05-26T20:00:00Z",
   deleted_by: userPayload.id,
   hard_delete_after: "2026-08-24T20:00:00Z",
+  can_restore: true,
   counts: projectDeleteCounts,
 };
 
@@ -516,6 +517,41 @@ describe("App", () => {
       await screen.findByRole("link", { name: "2426 - West Stockbridge House" }),
     ).toBeVisible();
     expect(await screen.findByText("No deleted projects.")).toBeVisible();
+  });
+
+  test("stops offering Restore when a deleted project can no longer be restored", async () => {
+    const user = userEvent.setup();
+    window.history.pushState({}, "", "/dashboard");
+    let canRestore = true;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/v1/auth/session") return sessionResponse();
+      if (url === "/api/v1/projects") return jsonResponse({ projects: [] });
+      if (url === "/api/v1/projects/deleted") {
+        return jsonResponse({ projects: [{ ...deletedProjectPayload, can_restore: canRestore }] });
+      }
+      if (url === `/api/v1/projects/${projectPayload.id}/restore` && init?.method === "POST") {
+        canRestore = false;
+        return apiErrorResponse(
+          409,
+          "project_restore_expired",
+          "Project can no longer be restored.",
+        );
+      }
+      return jsonResponse({}, 404);
+    });
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Show recently deleted projects" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Show recently deleted projects" }));
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+
+    expect(await screen.findByText("Can't be restored")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Project can no longer be restored.");
   });
 
   test("renders a deleted project URL as gone", async () => {

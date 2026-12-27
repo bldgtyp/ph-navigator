@@ -657,6 +657,28 @@ def test_mcp_project_write_tools_soft_delete_and_restore(
     assert client.get(f"/api/v1/projects/{project_id}").status_code == 200
 
 
+def test_mcp_deleted_project_offers_restore_only_before_its_deadline(
+    clean_mcp_tables: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = signed_in_client()
+    project_id = cast(str, create_project(client)["id"])
+    monkeypatch.setenv("PHN_MCP_TOKEN", issue_mcp_token(client, project_id, scopes=["project:read", "project:write"]))
+    tool_delete_project(project_id, cast(Context, None), allow_env_token=True)
+
+    def restore_hint() -> object:
+        with pytest.raises(ToolError) as raised:
+            tool_get_project(project_id, cast(Context, None), allow_env_token=True)
+        error = mcp_error(raised.value)
+        assert error["code"] == "project_deleted"
+        return cast(dict[str, object], error["details"])["recoverability"]
+
+    assert restore_hint() == "restore"
+    with transaction() as conn:
+        conn.execute("UPDATE projects SET hard_delete_after = now() WHERE id = %(id)s", {"id": project_id})
+    assert restore_hint() == "fatal"
+
+
 def test_mcp_envelope_read_reports_and_semantic_command_write(
     clean_mcp_tables: None,
     monkeypatch: pytest.MonkeyPatch,

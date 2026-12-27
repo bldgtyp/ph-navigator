@@ -268,6 +268,25 @@ def test_editor_can_soft_delete_list_deleted_and_restore_project(clean_project_t
     assert [item["id"] for item in client.get("/api/v1/projects").json()["projects"]] == [project_id]
 
 
+def test_deleted_project_past_its_deadline_is_not_offered_for_restore(clean_project_tables: None) -> None:
+    client = signed_in_client()
+    project_id = UUID(cast(str, create_project(client)["id"]))
+    client.post(f"/api/v1/projects/{project_id}/delete", headers={"Origin": ORIGIN}, json={"confirm": True})
+    assert client.get("/api/v1/projects/deleted").json()["projects"][0]["can_restore"] is True
+
+    with transaction() as conn:
+        conn.execute("UPDATE projects SET hard_delete_after = now() WHERE id = %(id)s", {"id": project_id})
+
+    assert client.get("/api/v1/projects/deleted").json()["projects"][0]["can_restore"] is False
+    gone = client.get(f"/api/v1/projects/{project_id}")
+    assert gone.status_code == 410
+    assert gone.json()["details"]["recoverability"] == "fatal"
+    # The same response when the project is deleted after access was already granted.
+    with pytest.raises(HTTPException) as raised:
+        get_project_detail(project_id, access_mode="editor")
+    assert cast(dict[str, Any], raised.value.detail)["details"] == gone.json()["details"]
+
+
 def test_bulk_delete_projects_deduplicates_and_returns_item_errors(clean_project_tables: None) -> None:
     client = signed_in_client()
     first = create_project(client, "2425")
