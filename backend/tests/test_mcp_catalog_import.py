@@ -132,25 +132,34 @@ async def test_import_adds_rows_and_options_as_the_issuer(
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("principal", ["default_grant", "project_token", "no_capability"])
+@pytest.mark.parametrize(
+    ("principal", "code", "recoverability"),
+    [
+        ("default_grant", "mcp_scope_insufficient", "forbidden"),
+        ("project_token", "mcp_project_scope_mismatch", "forbidden"),
+        ("no_capability", "forbidden", "forbidden"),
+        ("inactive_issuer", "mcp_issuing_user_not_found", "reauthenticate"),
+        ("revoked_token", "not_authenticated", "reauthenticate"),
+    ],
+)
 async def test_both_tools_refuse_a_caller_without_catalog_write(
-    principal: str, monkeypatch: pytest.MonkeyPatch
+    principal: str, code: str, recoverability: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = signed_in_client()
     _use_token(client, monkeypatch, WRITE_SCOPES)
     preview = await _call("preview_catalog_import", catalog="materials", rows=[MATERIAL])
-    code = {
-        "default_grant": "mcp_scope_insufficient",
-        "project_token": "mcp_project_scope_mismatch",
-        "no_capability": "forbidden",
-    }[principal]
-
     with monkeypatch.context() as refused_as:
         if principal == "default_grant":
             _use_token(client, refused_as, list(ALL_MCP_SCOPES))
         elif principal == "project_token":
             project_id = create_project(client)["id"]
             _use_token(client, refused_as, ["project:read"], f"/api/v1/projects/{project_id}/mcp-tokens")
+        elif principal == "inactive_issuer":
+            with transaction() as conn:
+                conn.execute("UPDATE users SET deleted_at = now()")
+        elif principal == "revoked_token":
+            with transaction() as conn:
+                conn.execute("UPDATE mcp_tokens SET revoked_at = now()")
         else:
             # Every member holds the capability today, so withdraw it at the resolver.
             real = user_capabilities.capabilities_for
@@ -162,9 +171,12 @@ async def test_both_tools_refuse_a_caller_without_catalog_write(
             await _call_error("commit_catalog_import", catalog="materials", preview_token=preview["preview_token"]),
         ]
 
-    assert [(error["code"], error["recoverability"]) for error in refusals] == [(code, "forbidden")] * 3
+    assert [(error["code"], error["recoverability"]) for error in refusals] == [(code, recoverability)] * 3
     assert _rows("materials") == []
     # The refused commit did not use up the preview.
+    with transaction() as conn:
+        conn.execute("UPDATE users SET deleted_at = NULL")
+        conn.execute("UPDATE mcp_tokens SET revoked_at = NULL")
     allowed = await _call("commit_catalog_import", catalog="materials", preview_token=preview["preview_token"])
     assert allowed["inserted"] == 1
 

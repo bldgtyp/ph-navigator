@@ -19,8 +19,8 @@ PH-Navigator accepts two MCP bearer-token principals:
 - **User-scoped agent tokens** apply the same scope strings across every
   project their issuing user can currently access.
 
-Project/asset grants must include `project:read`; write-capable tokens also include
-`project:write`. Every project-scoped tool re-checks the current token record at
+Project/asset grants must include `project:read`; tokens that write project data also
+include `project:write`. Every project-scoped tool re-checks the current token record at
 call time, so revoked or expired tokens fail closed before a write or commit
 runs. Both principal types act as their issuing user: read/data tools intersect
 token scope with the issuer's current owner-or-`projects.access.all` reach. A
@@ -391,7 +391,8 @@ rows. They write the catalog directly; there is no draft.
   `warnings` and `errors` are grouped by reason with `row_indices`.
 - `commit_catalog_import(catalog, preview_token)` inserts the previewed rows in
   one transaction and returns `catalog`, `inserted`, `inserted_ids` and
-  `skipped_conflict_ids` (ids another write took since the preview). Created
+  `skipped_conflict_ids` (ids already taken, by another write since the preview or
+  by an earlier row in the same batch). Created
   rows carry the token's issuer as `created_by`.
 
 Read the preview before committing:
