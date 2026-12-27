@@ -229,6 +229,7 @@ def tool_hard_delete_project(
             default_recoverability="fatal",
             recoverability_by_code={
                 "project_not_found": "refresh",
+                "project_hard_delete_project_restored": "refresh",
                 "project_hard_delete_storage_partial_failure": "retry",
             },
         )
