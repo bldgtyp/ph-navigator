@@ -24,8 +24,8 @@ from features.auth import repository as auth_repository
 from features.auth.service import create_or_update_user
 from features.project_document.document import CURRENT_PROJECT_DOCUMENT_SCHEMA_VERSION
 from features.projects import repository as project_repository
-from features.projects.models import ProjectDeleteRequest, ProjectHardDeleteRequest
-from features.projects.service import delete_project, hard_delete_project, restore_project
+from features.projects.models import ProjectDeleteRequest, ProjectDetail, ProjectHardDeleteRequest
+from features.projects.service import delete_project, get_project_detail, hard_delete_project, restore_project
 from main import app
 
 ORIGIN = "http://localhost:5173"
@@ -657,6 +657,23 @@ def test_restore_begun_before_a_failed_hard_delete_is_refused(clean_project_tabl
                 project_id, _hard_delete_request(project), user=user, storage=_FailingStorage(raises=False)
             )
         assert project_repository.restore_project(restore_conn, project_id) is None
+
+
+def test_restoring_a_live_project_releases_its_lock_before_loading_details(
+    clean_project_tables: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = signed_in_client()
+    user = create_or_update_user(email="ed@example.com", display_name="Ed May", password="password")
+    project_id = UUID(cast(str, create_project(client)["id"]))
+
+    def _detail_needs_the_row(*args: Any, **kwargs: Any) -> ProjectDetail:
+        with transaction() as conn:
+            conn.execute("SELECT 1 FROM projects WHERE id = %(id)s FOR UPDATE NOWAIT", {"id": project_id})
+        return get_project_detail(*args, **kwargs)
+
+    monkeypatch.setattr("features.projects.service.get_project_detail", _detail_needs_the_row)
+
+    assert restore_project(project_id, user, None).id == project_id
 
 
 def _wait_for_blocked_query() -> bool:

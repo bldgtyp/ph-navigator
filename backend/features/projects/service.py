@@ -376,36 +376,31 @@ def restore_project(project_id: UUID, user: UserPublic, request_meta: Request | 
         if current is None:
             raise api_error(status.HTTP_404_NOT_FOUND, "project_not_found", "Project not found.")
         _ensure_project_owner(current, user)
-        if current["deleted_at"] is None:
-            project = project_summary(current).model_copy(
-                update={"owner_display_name": repository.get_owner_display_name(conn, project_id)}
+        restored: dict[str, Any] | None = current
+        if current["deleted_at"] is not None:
+            restored = repository.restore_project(conn, project_id)
+            if restored is None:
+                raise api_error(
+                    status.HTTP_409_CONFLICT,
+                    "project_restore_expired",
+                    "Project can no longer be restored.",
+                    {"project_id": str(project_id), "hard_delete_after": _isoformat(current["hard_delete_after"])},
+                )
+            auth_repository.log_action(
+                conn,
+                action="project_restore",
+                user_id=user.id,
+                email=user.email,
+                session_id=None,
+                ip_address=_client_ip(request_meta),
+                user_agent=_user_agent(request_meta),
+                details={"project_id": str(project_id), "bt_number": restored["bt_number"], "name": restored["name"]},
             )
-            return get_project_detail(
-                project_id,
-                access_mode="editor",
-                project=project,
-            )
-        restored = repository.restore_project(conn, project_id)
-        if restored is None:
-            raise api_error(
-                status.HTTP_409_CONFLICT,
-                "project_restore_expired",
-                "Project can no longer be restored.",
-                {"project_id": str(project_id), "hard_delete_after": _isoformat(current["hard_delete_after"])},
-            )
-        auth_repository.log_action(
-            conn,
-            action="project_restore",
-            user_id=user.id,
-            email=user.email,
-            session_id=None,
-            ip_address=_client_ip(request_meta),
-            user_agent=_user_agent(request_meta),
-            details={"project_id": str(project_id), "bt_number": restored["bt_number"], "name": restored["name"]},
-        )
         project = project_summary(restored).model_copy(
             update={"owner_display_name": repository.get_owner_display_name(conn, project_id)}
         )
+    # Outside the transaction: this takes a second connection, which must not wait
+    # on a full pool while the row is locked.
     return get_project_detail(
         project_id,
         access_mode="editor",
