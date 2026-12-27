@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -122,13 +123,16 @@ def lock_catalog_option_edits(conn: Connection[Any], catalog_table: CatalogOptio
 
 
 def claim_job(conn: Connection[Any], job_id: str) -> dict[str, Any] | None:
-    """Atomically claim a job, recovering only an expired running lease."""
+    """Atomically claim a job, recovering only an expired running lease.
+
+    Each claim sets a new ``started_at``, which identifies that run to ``lock_run``.
+    """
 
     row = conn.execute(
         f"""
         UPDATE catalog_option_jobs AS job
         SET status = 'running', current_project_id = NULL, error = NULL,
-            started_at = COALESCE(job.started_at, now()), heartbeat_at = now(), finished_at = NULL
+            started_at = now(), heartbeat_at = now(), finished_at = NULL
         WHERE job.id = %(job_id)s
           AND (
               job.status IN ('pending', 'failed')
@@ -146,6 +150,21 @@ def claim_job(conn: Connection[Any], job_id: str) -> dict[str, Any] | None:
         {"job_id": job_id},
     ).fetchone()
     return _with_project_results(conn, dict(row)) if row else None
+
+
+def lock_run(conn: Connection[Any], job_id: str, started_at: datetime) -> bool:
+    """Hold the job for one run's write; false when a later run has claimed it."""
+
+    row = conn.execute(
+        """
+        SELECT 1
+        FROM catalog_option_jobs
+        WHERE id = %(job_id)s AND started_at = %(started_at)s
+        FOR UPDATE
+        """,
+        {"job_id": job_id, "started_at": started_at},
+    ).fetchone()
+    return row is not None
 
 
 def reset_expired_project_claims(conn: Connection[Any], job_id: str) -> None:
@@ -251,8 +270,15 @@ def save_project_result(
     job_id: str,
     project_result: CatalogOptionProjectResult,
     totals: CatalogOptionCascadeTotals,
-) -> None:
-    conn.execute(
+) -> bool:
+    """Record a claimed project once; false when it already has a result.
+
+    The times are the clock's, not ``now()``: a rewrite may have waited for a
+    lock since its transaction began, and the heartbeat must renew the lease
+    from here.
+    """
+
+    saved = conn.execute(
         """
         UPDATE catalog_option_job_projects
         SET status = %(status)s,
@@ -261,11 +287,14 @@ def save_project_result(
             drafts_rewritten = %(drafts_rewritten)s,
             version_created = %(version_created)s,
             error = %(error)s,
-            finished_at = now()
-        WHERE job_id = %(job_id)s AND project_id = %(project_id)s
+            finished_at = clock_timestamp()
+        WHERE job_id = %(job_id)s AND project_id = %(project_id)s AND status = 'running'
+        RETURNING project_id
         """,
         {"job_id": job_id, **project_result.model_dump(mode="python")},
-    )
+    ).fetchone()
+    if saved is None:
+        return False
     conn.execute(
         """
         UPDATE catalog_option_jobs
@@ -275,12 +304,13 @@ def save_project_result(
                 ELSE round((processed_projects + 1) * 100.0 / total_projects)::integer
             END,
             current_project_id = NULL,
-            heartbeat_at = now(),
+            heartbeat_at = clock_timestamp(),
             result = %(result)s
         WHERE id = %(job_id)s
         """,
         {"job_id": job_id, "result": Jsonb(totals.model_dump(mode="json"))},
     )
+    return True
 
 
 def project_counts(conn: Connection[Any], job_id: str) -> dict[str, int]:
@@ -359,12 +389,19 @@ def list_active_project_bodies(conn: Connection[Any]) -> list[dict[str, Any]]:
 
 
 def get_project_for_update(conn: Connection[Any], project_id: UUID) -> dict[str, Any] | None:
+    """Lock a project against other writers, but not against references to it.
+
+    A stalled run holds this lock when it waits for the job row. The run that
+    replaced it holds the job row while it saves references to the project, so
+    ``FOR UPDATE``, which blocks those, could deadlock the two.
+    """
+
     row = conn.execute(
         """
         SELECT id, name, active_version_id
         FROM projects
         WHERE id = %(project_id)s AND deleted_at IS NULL
-        FOR UPDATE
+        FOR NO KEY UPDATE
         """,
         {"project_id": project_id},
     ).fetchone()
