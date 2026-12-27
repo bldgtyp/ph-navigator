@@ -138,11 +138,11 @@ class Settings(BaseSettings):
         return frozenset(self.cors_origins_list)
 
     @property
-    def mcp_max_request_bytes(self) -> int:
-        """Twice the document cap, so a whole-table `replace_table` call fits.
+    def max_request_body_bytes(self) -> int:
+        """Twice the document cap, so a write as large as the biggest document fits.
 
-        The cap measures compact JSON, which is how MCP clients send it; the rest is
-        headroom for spacing and the call itself. Indented JSON can use all of it when
+        The cap measures compact JSON, which is how browsers and MCP clients send it; the
+        rest is headroom for spacing, escapes and the call itself. Indented JSON can use all of it when
         the document is near the cap. Derived, so raising the cap cannot leave this behind.
         """
         return 2 * self.project_document_max_body_bytes

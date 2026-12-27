@@ -267,7 +267,7 @@ logger is left at WARNING in normal operation. Setting `log_sql=true`
 | Backend `LOG_FORMAT` | `json` in production `ph-navigator-api` and any optional recreated staging service. |
 | Backend `LOG_LEVEL` | `INFO` default. Bump to `DEBUG` only for short investigation windows; revert after. |
 | `SLOW_QUERY_MS` | Backend threshold for `db.slow_query`; default `500`. |
-| `PROJECT_DOCUMENT_MAX_BODY_BYTES` | Backend project-document JSONB write limit; default `8388608`. The `/mcp` request limit is twice this. |
+| `PROJECT_DOCUMENT_MAX_BODY_BYTES` | Backend project-document JSONB write limit; default `8388608`. The request body limit, for the API and `/mcp`, is twice this. |
 | `GIT_SHA` | Map from Render's `RENDER_GIT_COMMIT` (already set by Render on every deploy). Bound into every log line so "did my fix ship?" is answerable from logs. |
 | `ENVIRONMENT` | `staging` or `production`; already required by `Settings`. |
 | Log search | Use Render's per-service log viewer. Filter by `request_id=...`, then by `event=...`. |

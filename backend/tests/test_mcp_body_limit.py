@@ -157,4 +157,4 @@ async def test_other_methods_are_left_to_the_sdk() -> None:
 def test_limit_stays_above_the_largest_document_a_table_can_come_from() -> None:
     raised = Settings(project_document_max_body_bytes=20_000_000)
 
-    assert raised.mcp_max_request_bytes == 40_000_000
+    assert raised.max_request_body_bytes == 40_000_000

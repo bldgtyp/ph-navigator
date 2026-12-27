@@ -41,6 +41,7 @@ from features.project_location.routes import router as project_location_router
 from features.project_status.routes import router as project_status_router
 from features.projects.routes import router as projects_router
 from features.schemas.routes import router as schemas_router
+from features.shared.body_limit import RequestBodyLimit
 from features.shared.errors import http_exception_handler, validation_exception_handler
 from features.shared.middleware import request_context_middleware
 from features.sidebar_views.routes import router as sidebar_views_router
@@ -69,6 +70,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# First added is innermost: a refusal passes through the app's own error handler and middleware.
+app.add_middleware(RequestBodyLimit, max_bytes=settings.max_request_body_bytes, exempt_path="/mcp")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
@@ -112,4 +115,4 @@ app.include_router(aperture_hbjson_export_router)
 app.include_router(aperture_drift_router)
 app.include_router(gh_api_router)
 app.include_router(desktop_router)
-app.mount("/mcp", limited_mcp_http_app(phn_mcp, max_bytes=settings.mcp_max_request_bytes))
+app.mount("/mcp", limited_mcp_http_app(phn_mcp, max_bytes=settings.max_request_body_bytes))
