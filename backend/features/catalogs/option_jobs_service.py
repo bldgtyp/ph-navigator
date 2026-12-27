@@ -356,8 +356,10 @@ def _target_projects(job: CatalogOptionJob) -> list[dict[str, Any]]:
             operations=job.operations,
         )
     }
+    # Unfinished projects stay in, even if they no longer match, so that each
+    # one gets a result and none is left open in a completed job.
     for result in job.project_results:
-        if result.status == "failed":
+        if result.status != "completed":
             targets.setdefault(
                 result.project_id,
                 {"id": result.project_id, "name": result.project_name},
@@ -390,7 +392,9 @@ def _process_project(
 
     locked_project = repository.get_project_for_update(conn, project_id)
     if locked_project is None or locked_project["active_version_id"] is None:
-        raise LookupError("Project or active version no longer exists.")
+        # Deleted since the rename. Failing it would fail every retry, and an
+        # unresolved job blocks its catalog.
+        return CatalogOptionProjectResult(project_id=project_id, project_name=str(project["name"]), status="completed")
     active_version_id = UUID(str(locked_project["active_version_id"]))
     active = document_repository.get_project_version_for_update(conn, project_id, active_version_id)
     if active is None:
