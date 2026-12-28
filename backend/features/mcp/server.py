@@ -17,7 +17,7 @@ from typing import Annotated, get_args
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.streamable_http import TransportSecuritySettings
-from pydantic import AnyHttpUrl, Field, StrictInt, WithJsonSchema
+from pydantic import AnyHttpUrl, Field, StrictBool, StrictInt, WithJsonSchema
 
 from config import settings
 from features.aperture_hbjson_export.mcp import tool_get_aperture_window_constructions
@@ -310,11 +310,15 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         query: str | None = None,
         category: str | None = None,
         limit: StrictInt = 50,
+        offset: StrictInt = 0,
+        include_inactive: StrictBool = False,
     ) -> dict[str, object]:
         """Search active Materials catalog rows to obtain catalog_material_id values for pick_catalog_material.
 
         Matches ``query`` case-insensitively against material name and source, optionally filtered by
         ``category`` (e.g. ``insulation``, ``woods``, ``membrane``). ``limit`` defaults to 50 (max 500).
+        When ``truncated`` is true, repeat the call with ``offset`` set to ``next_offset``.
+        ``include_inactive`` adds deactivated rows (``is_active: false``), which cannot be picked.
         """
         return await tool_search_catalog_materials(
             ctx,
@@ -322,6 +326,8 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
             query=query,
             category=category,
             limit=limit,
+            offset=offset,
+            include_inactive=include_inactive,
         )
 
     @mcp.tool()
@@ -333,11 +339,15 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         use: str | None = None,
         query: str | None = None,
         limit: StrictInt = 100,
+        offset: StrictInt = 0,
+        include_inactive: StrictBool = False,
     ) -> dict[str, object]:
         """List active Window-Frame catalog rows to obtain valid catalog_record_ids for pickFrame.
 
         Optionally filter by ``manufacturers``, ``location``, ``operation``, ``use``, and case-insensitive
         ``query`` against name/manufacturer/brand/source. ``limit`` defaults to 100 (max 500).
+        When ``truncated`` is true, repeat the call with ``offset`` set to ``next_offset``.
+        ``include_inactive`` adds deactivated rows (``is_active: false``), which cannot be picked.
         """
         return await tool_list_catalog_frame_types(
             ctx,
@@ -348,6 +358,8 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
             use=use,
             query=query,
             limit=limit,
+            offset=offset,
+            include_inactive=include_inactive,
         )
 
     @mcp.tool()
@@ -356,11 +368,15 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         manufacturers: list[str] | None = None,
         query: str | None = None,
         limit: StrictInt = 100,
+        offset: StrictInt = 0,
+        include_inactive: StrictBool = False,
     ) -> dict[str, object]:
         """List active Window-Glazing catalog rows to obtain valid catalog_record_ids for pickGlazing.
 
         Optionally filter by ``manufacturers`` and case-insensitive ``query`` against
         name/manufacturer/brand/source. ``limit`` defaults to 100 (max 500).
+        When ``truncated`` is true, repeat the call with ``offset`` set to ``next_offset``.
+        ``include_inactive`` adds deactivated rows (``is_active: false``), which cannot be picked.
         """
         return await tool_list_catalog_glazing_types(
             ctx,
@@ -368,6 +384,8 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
             manufacturers=manufacturers,
             query=query,
             limit=limit,
+            offset=offset,
+            include_inactive=include_inactive,
         )
 
     @mcp.tool()

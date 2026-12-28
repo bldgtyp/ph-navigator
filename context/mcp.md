@@ -388,6 +388,29 @@ exception: `cert_programs` omitted or `null` means an empty list (the published
 default is `[]`). Scope is checked before these structured arguments are
 validated; project and item ids are parsed first.
 
+### Catalog Reads
+
+`search_catalog_materials`, `list_catalog_frame_types` and `list_catalog_glazing_types` read the
+shared catalogs. All three take these arguments and return the same page fields.
+
+- `limit` is 1 to 500 (default 50 for materials, 100 for the other two). `offset` is the number of
+  matching rows to skip (default 0).
+- `include_inactive` (default `false`) adds deactivated rows. Each row's `is_active` tells them
+  apart. A deactivated row cannot be picked into a project.
+- The response has `items`, `total_matched` (all matching rows, not only this page), `truncated`
+  (rows remain after this page), `offset` and `next_offset` (`null` on the last page). An `offset`
+  past the end returns no items.
+
+To read a whole catalog, use `limit=500` and repeat the call with `offset` set to `next_offset` until
+it is `null`, keeping the filters unchanged. Rows come in `name, id` order. Each page reads the
+catalog as it is at that moment, so an edit between calls can repeat or skip a row. Check that the
+number of distinct ids equals `total_matched` and that `total_matched` stayed the same; if not, read
+again.
+
+To copy rows to another PH-Navigator catalog, pass them to `preview_catalog_import`; no export file is
+needed. It ignores `is_active`, `created_at` and `updated_at` with an `unknown_field:<key>` warning,
+so a deactivated row arrives active.
+
 ### Catalog Import
 
 These two tools add rows to a shared catalog through the services behind the
