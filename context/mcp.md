@@ -396,7 +396,8 @@ shared catalogs. All three take these arguments and return the same page fields.
 - `limit` is 1 to 500 (default 50 for materials, 100 for the other two). `offset` is the number of
   matching rows to skip (default 0).
 - `include_inactive` (default `false`) adds deactivated rows. Each row's `is_active` tells them
-  apart. A deactivated row cannot be picked into a project.
+  apart. A deactivated row cannot be newly added to a project; a material the project already holds
+  a copy of can still be assigned by its catalog id.
 - The response has `items`, `total_matched` (all matching rows, not only this page), `truncated`
   (rows remain after this page), `offset` and `next_offset` (`null` on the last page). An `offset`
   past the end returns no items.
@@ -409,7 +410,8 @@ again.
 
 To copy rows to another PH-Navigator catalog, pass them to `preview_catalog_import`; no export file is
 needed. It ignores `is_active`, `created_at` and `updated_at` with an `unknown_field:<key>` warning,
-so a deactivated row arrives active.
+so every row it inserts is active, even one deactivated in the source. A row whose `id` the target
+already holds is skipped and keeps its state there.
 
 ### Catalog Import
 

@@ -318,7 +318,8 @@ def build_mcp_server(allow_env_token: bool = False) -> FastMCP:
         Matches ``query`` case-insensitively against material name and source, optionally filtered by
         ``category`` (e.g. ``insulation``, ``woods``, ``membrane``). ``limit`` defaults to 50 (max 500).
         When ``truncated`` is true, repeat the call with ``offset`` set to ``next_offset``.
-        ``include_inactive`` adds deactivated rows (``is_active: false``), which cannot be picked.
+        ``include_inactive`` adds deactivated rows (``is_active: false``), which cannot be newly added
+        to a project.
         """
         return await tool_search_catalog_materials(
             ctx,
