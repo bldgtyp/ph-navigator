@@ -13,7 +13,7 @@ human action in the UI, because every project shares it.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 
@@ -129,6 +129,35 @@ def _validate_limit(limit: int, ctx: Context) -> int:
     return limit
 
 
+def _validate_offset(offset: int, ctx: Context) -> int:
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise_mcp_error(
+            "validation_error",
+            "offset must be an integer of 0 or more.",
+            "fatal",
+            ctx,
+            {"field": "offset", "min": 0},
+        )
+    return offset
+
+
+def _page(matched: Sequence[BaseModel], *, limit: int, offset: int) -> dict[str, object]:
+    """One page of the matched rows, in the ``name, id`` order every catalog list query uses.
+
+    Paged here rather than in SQL because ``query`` is matched here, so only this side
+    knows ``total_matched``.
+    """
+    end = offset + limit
+    truncated = end < len(matched)
+    return {
+        "items": [item.model_dump(mode="json") for item in matched[offset:end]],
+        "total_matched": len(matched),
+        "truncated": truncated,
+        "offset": offset,
+        "next_offset": end if truncated else None,
+    }
+
+
 def _normalize_optional_text(value: str | None) -> str | None:
     if not isinstance(value, str):
         return None
@@ -156,9 +185,12 @@ async def tool_search_catalog_materials(
     query: str | None = None,
     category: str | None = None,
     limit: int = 50,
+    offset: int = 0,
+    include_inactive: bool = False,
 ) -> dict[str, object]:
-    """Search active Materials catalog rows by optional query and category."""
+    """Search Materials catalog rows by optional query and category."""
     validated_limit = _validate_limit(limit, ctx)
+    validated_offset = _validate_offset(offset, ctx)
     normalized_category: str | None = None
     if category is not None:
         normalized_category = category.strip()
@@ -174,18 +206,14 @@ async def tool_search_catalog_materials(
 
     def _run() -> dict[str, object]:
         current_token(ctx, allow_env_token)
-        items = list_materials(include_inactive=False).items
+        items = list_materials(include_inactive=include_inactive).items
         matched = [
             item
             for item in items
             if (normalized_category is None or item.category == normalized_category)
             and _matches_query(normalized_query, item.name, item.source)
         ]
-        return {
-            "items": [item.model_dump(mode="json") for item in matched[:validated_limit]],
-            "total_matched": len(matched),
-            "truncated": len(matched) > validated_limit,
-        }
+        return _page(matched, limit=validated_limit, offset=validated_offset)
 
     return await asyncio.to_thread(_run)
 
@@ -200,9 +228,12 @@ async def tool_list_catalog_frame_types(
     use: str | None = None,
     query: str | None = None,
     limit: int = 100,
+    offset: int = 0,
+    include_inactive: bool = False,
 ) -> dict[str, object]:
-    """List active Window-Frame catalog rows to obtain valid catalog_record_ids for pickFrame."""
+    """List Window-Frame catalog rows; active ones carry valid catalog_record_ids for pickFrame."""
     validated_limit = _validate_limit(limit, ctx)
+    validated_offset = _validate_offset(offset, ctx)
     normalized_manufacturers = _normalize_manufacturers(manufacturers)
     normalized_location = _normalize_optional_text(location)
     normalized_operation = _normalize_optional_text(operation)
@@ -212,7 +243,7 @@ async def tool_list_catalog_frame_types(
     def _run() -> dict[str, object]:
         current_token(ctx, allow_env_token)
         items = list_frame_types(
-            include_inactive=False,
+            include_inactive=include_inactive,
             location=normalized_location,
             operation=normalized_operation,
             use=normalized_use,
@@ -225,9 +256,7 @@ async def tool_list_catalog_frame_types(
         ]
         return {
             "catalog_schema_version": CATALOG_SCHEMA_VERSION,
-            "items": [item.model_dump(mode="json") for item in matched[:validated_limit]],
-            "total_matched": len(matched),
-            "truncated": len(matched) > validated_limit,
+            **_page(matched, limit=validated_limit, offset=validated_offset),
         }
 
     return await asyncio.to_thread(_run)
@@ -240,16 +269,19 @@ async def tool_list_catalog_glazing_types(
     manufacturers: list[str] | None = None,
     query: str | None = None,
     limit: int = 100,
+    offset: int = 0,
+    include_inactive: bool = False,
 ) -> dict[str, object]:
-    """List active Window-Glazing catalog rows to obtain valid catalog_record_ids for pickGlazing."""
+    """List Window-Glazing catalog rows; active ones carry valid catalog_record_ids for pickGlazing."""
     validated_limit = _validate_limit(limit, ctx)
+    validated_offset = _validate_offset(offset, ctx)
     normalized_manufacturers = _normalize_manufacturers(manufacturers)
     normalized_query = _normalize_optional_text(query)
 
     def _run() -> dict[str, object]:
         current_token(ctx, allow_env_token)
         items = list_glazing_types(
-            include_inactive=False,
+            include_inactive=include_inactive,
             manufacturers=normalized_manufacturers,
         ).items
         matched = [
@@ -259,9 +291,7 @@ async def tool_list_catalog_glazing_types(
         ]
         return {
             "catalog_schema_version": CATALOG_SCHEMA_VERSION,
-            "items": [item.model_dump(mode="json") for item in matched[:validated_limit]],
-            "total_matched": len(matched),
-            "truncated": len(matched) > validated_limit,
+            **_page(matched, limit=validated_limit, offset=validated_offset),
         }
 
     return await asyncio.to_thread(_run)
